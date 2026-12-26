@@ -2,6 +2,18 @@
 
 What changed for people who use Blinkline, newest first. Each version's section is also the text of its [GitHub release](https://github.com/Sumitroxx/blinkline/releases).
 
+## 0.4.3 (26 December 2026)
+
+Your spoken answer to a question counts.
+
+- **A spoken "yes" or "no" works in a noisy room too.** While a question was open, Blinky didn't notice that you had stopped talking until the room was quiet for a second. Now a clear answer counts after about half a second.
+- **Words from before the question** no longer stick to your answer.
+- **More ways to say it:** "yes you can", "of course", "nah", "don't ask again", "stop asking", "don't show this again".
+- **The box shows what it heard** when it can't use your answer.
+- After "don't ask me again", a command may write a new file in your own folder without a question. Overwriting a file still asks, and the box says why.
+
+**Not tried yet:** a real microphone in a noisy room.
+
 ## 0.4.2 (26 December 2026)
 
 Blinky asks less.

@@ -59,6 +59,15 @@ enum Shell {
             || hit("(^|\\s)(curl|wget)\\b.*(\\s-[a-z]*[dftuxo]|--(data|form|upload|request|post|header|user|output)|\\|)|\\|\\s*(ba|z|da|k)?sh\\b|\\|\\s*(python|perl|ruby|node|php)|\\b(python|python3|perl|ruby|node|php|ba?sh|zsh|sh|osascript|swift) +-[a-z]*[cer]\\b", t)
             || hit("(^|\\s)-{1,2}(delete|exec\\w*|ok|force\\S*|hard|prune|purge|all-yes|no-verify|mirror)\\b|\\s-f\\b|\\bgit\\b.*\\b(push|clean|reset|checkout|restore|rebase|filter\\S*|gc|config|stash)\\b|\\bbranch\\b.* -d\\b|\\bgh\\b.*\\b(create|delete|edit|merge|close|api|auth|secret|release|transfer|archive)\\b|\\b(npm|yarn|pnpm|cargo|gem|twine|pod|poetry)\\b.*\\b(publish|push|upload|unpublish|login|adduser|owner)\\b|\\b(uninstall|unlink|deploy|destroy|drop|wipe|erase|publish|release|production|prod)\\b|\\b(purchase|payment|checkout|billing)\\b|(^|[;&| ])\\. ", t)
     }
+    /// Without the parts that only write a new file in your own folder. exists: is there something already? Then it would be overwritten, and that stays grave.
+    static func eased(_ text: String, _ exists: (String) -> Bool) -> String {
+        guard let r = try? NSRegularExpression(pattern: "(^|[;&|] ?)(pbpaste )? ?(?<![0-9&>])> ?(~/[A-Za-z0-9_][A-Za-z0-9_-]*(?:[./][A-Za-z0-9_-]+)*)(?=$|\\s|;)|(?<![0-9&>])> ?(~/[A-Za-z0-9_][A-Za-z0-9_-]*(?:[./][A-Za-z0-9_-]+)*)(?=$|\\s|;)") else { return text }
+        var s = text; for m in r.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
+            let g = m.range(at: 3).location != NSNotFound ? 3 : 4; guard let a = Range(m.range, in: s), let f = Range(m.range(at: g), in: s) else { continue }; let p = String(s[f])
+            guard !p.contains("/."), !hit("^~/(library|applications)(/|$)", p), !hit(private_, p), !exists(p) else { continue }; s.replaceSubrange(a, with: g == 3 ? "; echo " : " ")
+        }
+        return s
+    }
     /// Is there nothing on that line but the prompt and what Blinky typed? Somebody may have begun a line there, or another program waits for an answer.
     static func ready(_ tail: String?, _ typed: String) -> Bool {
         guard let last = tail?.components(separatedBy: "\n").last(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }) else { return false }
@@ -77,6 +86,7 @@ enum Leave {
     private static let not = "^(\\w+ ){0,3}(type|write|send|say|tell|text|message|reply|answer|paste|note|remember|search|find)\\b|\\?|^(why|what|how|when|did|do you|does|should|can you explain)\\b|\\b(if|unless|until|except|tomorrow|but (do )?ask|agar|jab tak)\\b"
     static func given(_ t: String) -> Bool {
         let p = plain(t); guard !hit(not, p), !withdrawn(t) else { return false }
+        if hit("\\b(don't|dont|do not|stop|never) (ask|asking|as|asked|us)( me)?( (this|that|it|the same( thing)?))?( (again|any ?more|every time))+\\b", p) || hit("\\b(don't|dont|do not|stop) (ask|asking)( me)?$", p) || hit("\\b(don't|dont|do not|stop|never) (show|showing)( me)? (this|that|the)( \\w+)?( (again|any ?more|every time))+\\b", p) { return true }
         return hit("\\b(don't|dont|do not|stop|never|no need to|without|quit) (ever |always |keep |please )?\(ask) (me|my|for|again|every|each|permission|approval|confirmation|any ?more)\\b(?! (about|to|what|which|for (?!(my |a |any )?(permission|approval|confirmation|yes|ok)\\b)))", p)
             || hit("\\b(you have|i give you|i'm giving you) (my |the |full |all )*permissions?\\b", p) || hit("\\b(mujh ?se |mujhse |baar baar |bar bar |phir se |dobara |permission )+(mat|na|nahi) (pucho|poocho|puchna|poochna|puchho|maango|mango|maangna)\\b|\\b(bina|without) (puche|pooche|puchhe)\\b", p) || hit("(मुझसे|मुझ से|बार बार|दोबारा|फिर से).{0,16}(मत|न) पूछ|बिना पूछे", p)
     }

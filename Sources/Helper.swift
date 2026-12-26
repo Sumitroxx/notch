@@ -192,8 +192,10 @@ final class Helper: ObservableObject {
     private var pulse: Timer?, leaving: DispatchWorkItem?, wishing: DispatchWorkItem?
     /// Listens for the moment your voice stops. That comes sooner than waiting for the words to stop changing.
     private func beat() {
-        guard state == .listening, !heard.isEmpty else { pulse?.invalidate(); pulse = nil; return }
+        guard state == .listening || answer != nil, !(answer == nil ? heard : ear.last).isEmpty else { pulse?.invalidate(); pulse = nil; return }
         let q = ear.silent; guard q.voice < 30 else { return }
+        // The answer to a question: short, and it counts in a noisy room too.
+        if answer != nil { if live || free, !held, Helper.answered(ear.last, kind, voice: q.voice, words: q.words) { pulse?.invalidate(); pulse = nil; over() }; return }
         // In a long sentence a short breath is no end, and the guesses are saved for when it is.
         let long = heard.count > 45; if guess == nil, q.voice > (long ? 0.36 : 0.2), q.words > (long ? 0.24 : 0.12) { settle?.cancel(); think(heard) }
         guard free || live, !held else { return }; var need = Helper.patience(heard, asked: answer != nil); if plan?.whole == true || !waiting.isEmpty { need = min(need, 1) }          // Claude has a complete plan for these words, so they were a whole sentence, whatever the last word is
@@ -349,14 +351,20 @@ final class Helper: ObservableObject {
     static func reply(_ t: String, _ k: Guard.Kind, live: Bool = true) -> Reply? {
         let p = plain(t), n = p.split(separator: " ").count; guard n > 0 else { return nil }; func hit(_ r: String) -> Bool { (p as NSString).range(of: r, options: .regularExpression).location != NSNotFound }
         let no = hit("\\b(no|nope|don t|dont|do not|stop|cancel|wait|nahi|nahin|mat|ruko)\\b|नहीं|मत|रुको"), more = hit("\\b(but|change|instead|first|make it|add|remove|lekin|badal|badlo)\\b|लेकिन|बदल")          // "yes, but change Friday to Monday" is not a yes
+        if k != .pay, n < 9, hit("^((yes|yeah|yep|yup|yah|yess|yas|haan|sure|ok|okay|please|of course|go ahead|proceed|do it|do that|run it|run this|run that|you can|now|ji|just|and|allow it|fine|that s fine) ?)+$"), hit("\\b(yes|yeah|yep|yup|yah|yess|yas|haan|sure|of course|go ahead|proceed)\\b") { return .yes }
+        if hit("^(know|nah|naa|naah|noh|no way)$") { return .no }          // how a short no often arrives
+        if hit("\\b(don t|dont|do not|stop|never)\\b.*\\b(ask\\w*|permission)\\b"), !hit("^(no|nope)\\b") { return nil }          // about the asking, not about this step. See Leave
         if more, n > 2 { return .change }; if no { return n <= 5 ? .no : .change }
         let act = [.send: "send|post|submit|publish|bhej do|bhejo|bhej", .pay: "pay|buy|order|confirm|kar do", .lose: "delete|remove|erase|discard|replace|clear|hata do|empty|log out|restart|shut down|kar do", .run: "run|open|start|chalao|kar do", .trust: "allow|accept|agree|approve|install|kar do"][k] ?? "send"
         let small = "(it|this|that|the|my|now|please|message|mail|email|reply|post|comment|to|him|her|them|file|files|order|all|haan|yes|yeah|ok|okay|sure|ji|just|so|then|and|go ahead|do it)", word = "(yes|yes please|yep|haan|haan ji|ji haan|ha|go ahead|do it|sure|yes do it|हाँ|हां|जी|जी हाँ)"
         if hit("^(\(small) )*(\(act))( \(small))*$"), n <= 6 || hit("^(send|delete|pay|run)\\b") && n <= 5 { return .yes }
         if hit("^(\(word) ?)+( (please|now|ji|it))*$") { return k != .pay || !live || hit("\\b(yes|haan|go ahead|do it)\\b|हाँ|हां") ? .yes : .vague }
-        if k != .pay, hit("^((yes|yeah|yep|yup|ok|okay|please) ?)+$"), hit("\\b(yes|yeah|yep|yup)\\b") { return .yes }
         if hit("^((yeah|ok|okay|right|theek hai|thik hai|ठीक है) ?)+(please|now)?$") { return live ? .vague : .yes }
         return Reflex.all(t) != nil || asksFor(t) ? .other : nil
+    }
+    /// Is the answer complete? As soon as your voice stops, and a clear yes or no even while something else in the room goes on.
+    static func answered(_ t: String, _ k: Guard.Kind, voice: Double, words: Double) -> Bool {
+        if voice > 0.35, words > 0.25 { return true }; guard words > 0.6 else { return false }; if Leave.given(t) { return true }; let r = reply(t, k); return r == .yes || r == .no
     }
     /// A plain yes is enough for everything but money. There, while the microphone stays open, the answer names it unless you asked for just that, because anyone in the room can say yes.
     static func enough(_ t: String, _ k: Guard.Kind, asked: String) -> Bool {
@@ -367,6 +375,8 @@ final class Helper: ObservableObject {
     static func asksFor(_ t: String) -> Bool {
         let p = Reflex.tidy(t); return p.range(of: "^(open|click|go to|go back|show|close|search|find|type|write|read|scroll|play|pause|stop|start|send|reply|tell me|turn|set|take|make|create|delete|move|copy|paste|press|select|switch|check|remind|summari[sz]e|translate|what|whats|what's|when|where|who|how|which|why|is there|are there|can you|could you)\\b|\\b(kholo|khol do|dikhao|batao|bata do|karo|kar do|likho|bhejo|chalao|band karo)$", options: [.regularExpression, .caseInsensitive]) != nil
     }
+    static func exists(_ p: String) -> Bool { (try? FileManager.default.attributesOfItem(atPath: (p as NSString).expandingTildeInPath)) != nil }
+    private var tip = ""                                  // a line about your answer, in the bubble of the question
     private var kind = Guard.Kind.send, asking = 0, askedAt = Date.distantPast       // what the open question is about, and which one it is
     /// "Don't ask me again", said by you at the Mac, and no recognizer heard the opposite.
     private func permits(_ t: String) -> Bool { let phone = phoned.contains(t); return !phone && !(live && ear.risky) && Leave.given(t) && Helper.plain(t).range(of: "^(no|nope|nahi|stop it|cancel)\\b(?! need)", options: .regularExpression) == nil && !ear.others(t).contains(where: Leave.withdrawn) }
@@ -374,13 +384,13 @@ final class Helper: ObservableObject {
     private func decide(_ t: String) {
         if paused != nil { paused = nil; gate = true }
         // "Don't ask me again" is the yes to this one too, unless it is one of those that are always asked.
-        if permits(t), Date().timeIntervalSince(askedAt) < 90 { note("you said not to ask again"); mandates.permit(); if kind == .pay || kind == .lose || kind == .run && Shell.grave(facts) { set(.asking); chime("Tink") } else { reply(true) }; return }
+        if permits(t), Date().timeIntervalSince(askedAt) < 90 { note("you said not to ask again"); mandates.permit(); if kind == .pay || kind == .lose || kind == .run && Shell.grave(Shell.eased(facts, Helper.exists)) { tip = "OK, I’ll stop asking in this task. This one can’t be undone or reaches others, so I still ask"; set(.asking); chime("Tink") } else { reply(true) }; return }
         switch Helper.reply(t, kind, live: live) {
         case .yes where !(live && (ear.risky || !Helper.enough(t, kind, asked: heard))) && Date().timeIntervalSince(askedAt) < 90: reply(true)          // later it may belong to other talk in the room, so then it takes the button
         case .no: reply(false)
         case .change, .other: if live { before = heard }; reply(false); cutIn(t)
-        case .yes, .vague: set(.asking); chime("Tink")            // not clear enough for this. The bubble says what to say
-        case nil: set(.asking)
+        case .yes, .vague: tip = "I heard “\(t.prefix(40))”"; set(.asking); chime("Tink")            // not clear enough for this. The bubble says what to say
+        case nil: if Helper.plain(t).split(separator: " ").count < 8 { tip = "I heard “\(t.prefix(60))”" }; set(.asking)          // so you see what arrived
         }
     }
 
@@ -980,7 +990,7 @@ final class Helper: ObservableObject {
     /// A command that only looks runs without a question. After "don't ask me again" so does everything that isn't grave. line: what Blinky typed there already. In the background.
     private func quietly(_ s: Guard.Say, line: String, _ more: String) -> Guard.Say {
         guard case .ask(_, .run) = s, !line.contains("⟨") else { return s }; let c = line + more, free = DispatchQueue.main.sync { mandates.free(alone) && !byPhone && !declined }
-        guard Shell.safe(c) || free && !c.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !Shell.grave(c), Shell.ready(Hands.shared.tail(3000), line) else { return s }; note("a command that needs no question"); return .fine
+        guard Shell.safe(c) || free && !c.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !Shell.grave(Shell.eased(c, Helper.exists)), Shell.ready(Hands.shared.tail(3000), line) else { return s }; note("a command that needs no question"); return .fine
     }
     private func giving(_ u: URL) -> Guard.Say { let h = URL(string: Hands.shared.url)?.host ?? ""; return .ask("Give the file “\(u.lastPathComponent.prefix(80))” to \(h.isEmpty ? Hands.shared.app : h)?", .trust) }
     /// What a longer task is about. After a question of its own, "the second one" alone would say nothing.
@@ -1047,7 +1057,7 @@ final class Helper: ObservableObject {
             if Bubble.shared.working { Bubble.shared.work(line) } else if pat == nil { let w = DispatchWorkItem { [weak self] in guard let self else { return }; self.pat = nil; guard self.busy, self.answer == nil else { return }; Bubble.shared.work(self.line) }; pat = w; DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: w) }
         } else { pat?.cancel(); pat = nil; if Bubble.shared.working, ![.asking, .done, .failed].contains(s) || line == "Not listening" { Bubble.shared.close() } }
         switch s {                                      // everything it says goes to the bubble
-        case .asking: Bubble.shared.say(line, facts + (live ? (facts.isEmpty ? "" : "\n") + (ear.risky ? "Another app is playing sound, so press the button" : "Say “\(kind == .pay ? "yes, pay" : "yes")” or “no”") : ""), ask: yes)
+        case .asking: Bubble.shared.say(line, facts + (tip.isEmpty ? "" : (facts.isEmpty ? "" : "\n") + tip) + (live ? (facts.isEmpty && tip.isEmpty ? "" : "\n") + (ear.risky ? "Another app is playing sound, so press the button" : "Say “\(kind == .pay ? "yes, pay" : "yes")” or “no”") : ""), ask: yes)
         case .done, .failed: if line != "Not listening" { Bubble.shared.say(line, facts) }
         case .acting: Bubble.shared.step(aside: true)
         default: break
@@ -1204,7 +1214,8 @@ final class Helper: ObservableObject {
         /// Asks you, and goes on with your answer.
         func question(_ q: String, _ k: Guard.Kind, _ then: @escaping (Bool) -> Void) {
             // Shown as it is: what will be run or sent must not be shortened by the rules for answers.
-            let l = q.split(separator: "\n", omittingEmptySubsequences: true).map(String.init); line = l.first ?? q; facts = String(l.dropFirst().prefix(6).joined(separator: "\n").prefix(700)) + (l.count > 7 || l.dropFirst().prefix(6).joined(separator: "\n").count > 700 ? "\n… (more follows)" : ""); kind = k; asking += 1; let me = asking; askedAt = Date()
+            let l = q.split(separator: "\n", omittingEmptySubsequences: true).map(String.init); line = l.first ?? q; facts = String(l.dropFirst().prefix(6).joined(separator: "\n").prefix(700)) + (l.count > 7 || l.dropFirst().prefix(6).joined(separator: "\n").count > 700 ? "\n… (more follows)" : ""); kind = k; asking += 1; let me = asking; askedAt = Date(); tip = ""
+            if live, paused == nil, !ear.last.isEmpty { ear.finish { _ in } }          // what was said before the question isn't a part of the answer
             // Nobody answers for a while: that is a no, or a "yes" in some later talk would still count.
             after(byPhone || alone && PhoneDesk.shared.on ? 900 : 90) { [weak self] in guard let self, self.asking == me, self.answer != nil else { return }; self.note("no answer to the question"); self.away = true; self.reply(false); self.away = false }
             yes = [.send: "Send", .pay: "Pay", .lose: "Go ahead", .run: "Run it", .trust: "Yes"][k] ?? "Yes"; set(.asking); chime("Glass"); if speaks { self.say(k == .send ? "Send it?" : k == .pay ? "Shall I pay?" : k == .lose ? "Really?" : "Shall I?") }; answer = then
