@@ -11,6 +11,7 @@ public sealed partial class Helper {
     static Spot? At(JsonObject a) => H.Find((int?)Num(a, "n"), Num(a, "x"), Num(a, "y"));
 
     async Task<JsonArray> Act(string name, JsonObject a, int mine) {
+        hushed = false; if (flow is { Whole: false } f && f.Turn == mine) { if (name == "do") { f.Grow(Listed(a)); f.Last = Str(a, "final").Trim(); f.Whole = true; f.Tell(); var done = await f.Run!; if (flow == f) flow = null; return Marked(Brain.Say(turn != mine && !done.StartsWith("Done, and") ? Halted : done)); } Orphan(f); }
         await lane.WaitAsync(); try {
             if (turn != mine) return Brain.Say(Halted); if (name == "do") return Marked(Brain.Say(await Plan(a, mine)));
             if (name == "look" && !Flag(a, "past")) { Line = "Looking"; Set(Stage.Thinking); steps++; idled++; var t = await On.Back(H.Look); var r = Brain.Say(Clean(t) + "\n" + Desk.Report()); if (Flag(a, "picture") && await On.Back(() => H.Picture()) is { } p) r.Add(Picture(p)); return Marked(r); }
@@ -25,15 +26,36 @@ public sealed partial class Helper {
         if (g.Auto && g.Job.Marks.Count == 0 && !g.Hinted) { g.Hinted = true; t += "\n(This is a longer job, so the app keeps it open until the screen shows that it is finished. Call goal with action plan now, then go on.)"; } r[0]!["text"] = t; return r;
     }
     static readonly HashSet<string> parts = ["click", "type", "key", "scroll", "menu", "wait", "open", "drag", "window", "point", "pc", "file"];
-    /// Several steps in a row. The first one that doesn't go through ends the plan.
-    async Task<string> Plan(JsonObject a, int mine) {
-        var l = (a["steps"] as JsonArray)?.OfType<JsonObject>().ToList() ?? []; if (l.Count == 0) return "No steps given."; var said = Str(a, "final").Trim(); planning = true; final = said.Length > 0; unsure = false; int was = H.Screen; bool shown = l.Any(Shows); try {
-            for (int i = 0; i < l.Count; i++) {
-                var s = l[i].DeepClone().AsObject(); var n = Str(s, "do"); s.Remove("do"); if (!parts.Contains(n)) return $"Step {i + 1} has no such action: {n}. The steps before it are done."; var r = await Step(n, s, mine, i < l.Count - 1); if (turn != mine) return Halted; if (!r.StartsWith("Done.")) return $"Stopped at step {i + 1}. {r}"; if (i == l.Count - 1) { shown = shown && H.Screen == was; if (!final || unsure || Goal?.Phase == Goal.Step.Working) return r; }
+    /// Several steps in a row. They begin while Claude is still writing the rest, and the first one that doesn't go through ends the plan.
+    sealed class Flow(int turn) {
+        public readonly int Turn = turn; public List<JsonObject> List = []; public bool Whole; public string Last = "", Bad = ""; public Task<string>? Run; TaskCompletionSource news = new();
+        /// More of it has arrived. What was there before must still be the same, or its later steps don't belong to the ones already done.
+        public void Grow(List<JsonObject> l) { for (int i = 0; i < Math.Min(l.Count, List.Count); i++) if (!JsonNode.DeepEquals(l[i], List[i])) { Break("The plan changed while it was being carried out. Look again."); return; } if (l.Count > List.Count) List = l; Tell(); }
+        public void Break(string w) { if (Bad.Length == 0) Bad = w; Tell(); } public void Tell() { var n = news; news = new(); n.TrySetResult(); } public Task More => Task.WhenAny(news.Task, Task.Delay(150));
+    }
+    Flow? flow; static List<JsonObject> Listed(JsonObject a) => (a["steps"] as JsonArray)?.OfType<JsonObject>().ToList() ?? [];
+    /// Part of a plan is there. Nothing else may be going on, or it waits for its turn like every other call.
+    void Part(List<JsonObject> l, int mine) {
+        if (turn != mine || Dry != null || l.Count == 0) return; hushed = false; if (flow is { } o && o.Turn != mine && o.Run?.IsCompleted != false) flow = null;
+        if (flow == null) { if (answer != null || !lane.Wait(0)) return; var f = flow = new(mine) { List = l }; f.Run = Held(f); } else if (flow.Turn == mine && !flow.Whole) flow.Grow(l);
+    }
+    async Task<string> Held(Flow f) { try { return await Plan(f); } finally { lane.Release(); } }
+    /// Another call came although the plan was never finished. A moment later it counts as broken off, so nothing waits forever.
+    async void Orphan(Flow f) { await Task.Delay(1500); if (f.Whole) return; f.Break("The plan broke off. Look at what is there and go on."); await f.Run!; if (flow == f && !f.Whole) flow = null; }
+    /// What sends, ends or can't be taken back waits until the whole plan is known, and so does what isn't sure to be harmless.
+    static bool Early(JsonObject s) => Str(s, "do") switch { "open" or "scroll" or "point" or "wait" or "type" => true, "key" => Str(s, "keys").ToLowerInvariant().Replace(" ", "") is "ctrl+n" or "ctrl+t" or "ctrl+l" or "ctrl+f" or "ctrl+a" or "tab" or "escape" or "up" or "down" or "left" or "right" or "pageup" or "pagedown", "click" => At(s)?.Thing is { } t && !Answered.Sends("click", t.Name) && !Blinkline.Job.Ends(t.Name) && !Night.Crossing("click", t.Name), _ => false };
+    Task<string> Plan(JsonObject a, int mine) => Plan(new Flow(mine) { List = Listed(a), Whole = true, Last = Str(a, "final").Trim() });
+    async Task<string> Plan(Flow f) {
+        int mine = f.Turn; if (f.Whole && f.List.Count == 0) return "No steps given."; planning = true; unsure = false; int was = H.Screen; var r = ""; bool looked = false; try {
+            for (int i = 0; ; i++) {
+                while (f.Bad.Length == 0 && !f.Whole && (i >= f.List.Count || !Early(f.List[i]))) { await f.More; if (turn != mine) return Halted; }
+                if (f.Bad.Length > 0) return $"Stopped at step {i + 1}. {f.Bad}"; final = f.Whole && f.Last.Length > 0; if (i >= f.List.Count) break; if (i == 0 && !f.Whole) Note("begins while the plan is still being written");
+                var s = f.List[i].DeepClone().AsObject(); var n = Str(s, "do"); s.Remove("do"); if (!parts.Contains(n)) return $"Step {i + 1} has no such action: {n}. The steps before it are done."; bool more = !f.Whole || i < f.List.Count - 1; r = await Step(n, s, mine, more); if (turn != mine) return Halted; if (!r.StartsWith("Done.")) return $"Stopped at step {i + 1}. {r}"; looked = !more;
             }
+            if (!final) Lengthy(); if (!looked && final && f.List.Any(Shows)) { await On.Back(() => { Hands.Settle(.09, 1.3); return H.Look(); }); if (turn != mine) return Halted; } bool shown = f.List.Any(Shows) && H.Screen == was; if (!final || unsure || Goal?.Phase == Goal.Step.Working) { if (looked) return r; var see = await On.Back(() => { Hands.Settle(.09, 1.3); return H.Look(); }); if (turn != mine) return Halted; Line = "Thinking"; Set(Stage.Thinking); return r + " Now on screen:\n" + Clean(see); }
             // It only counts as done when something on the screen really changed.
             if (Dry == null && shown) { foreach (var w in new[] { .3, .7 }) { await Task.Delay(TimeSpan.FromSeconds(w)); await On.Back(H.Look); if (turn != mine) return Halted; if (H.Screen != was) { shown = false; break; } } if (shown) return "Every step was carried out, but nothing on the screen changed, so this is not done. Find out why and take another way. If it can't change anything visible, say so honestly."; }
-            if (softly) Finish(said, mine); else { Finish(said, mine); turn++; } return "Done, and the user has been told. Answer only with a dash.";
+            if (softly) Finish(f.Last, mine); else { Finish(f.Last, mine); turn++; } return "Done, and the user has been told. Answer only with a dash.";
         } finally { planning = final = false; }
     }
     /// Does something on the screen have to change when this step works? Copying and saving don't show.
@@ -108,7 +130,7 @@ public sealed partial class Helper {
         if (turn != mine) return Halted; while (Senses.Shared.Yours && Dry == null) { Notch.Shared?.Status("Go ahead, I'll wait", Mood.Idle); await Task.Delay(120); if (turn != mine) return Halted; }          // you come first
         // The same step on the same screen, after it was tried in an earlier round: that leads nowhere.
         if (Dry == null && (name is "click" or "open" or "menu" or "type" || name == "key" && Str(a, "keys").ToLowerInvariant() is not ("up" or "down" or "left" or "right" or "tab" or "delete" or "space" or "pagedown" or "pageup"))) { var id = name + a.ToJsonString(); int i = tries.FindLastIndex(t => t.sign == id && t.screen == H.Screen && t.round < H.Round); if (i >= 0 && tries.Skip(i).All(t => t.screen == H.Screen)) { steps++; return "You already did exactly this on this same screen and nothing changed, so it was not done again. Take a different way: another control, a shortcut, the menus, or look with picture: true."; } tries.Add((id, H.Screen, H.Round)); }
-        if (name != "look" && !alone) cut = ""; if (name == "type") okayed = null; if (name is "click" or "type" or "key" or "menu" or "open" or "drag" or "file") Lengthy(); idled = name == "wait" ? idled + 1 : 0; if (name == "wait" && idled > 3 && Goal?.Phase == Goal.Step.Working) { steps++; return "Waiting like this leads nowhere. Call when, with words that will be there when it is over, and end your turn."; }
+        if (name != "look" && !alone) cut = ""; if (name == "type") okayed = null; if (name is "click" or "type" or "key" or "menu" or "open" or "drag" or "file" && flow is not { Whole: false }) Lengthy(); idled = name == "wait" ? idled + 1 : 0; if (name == "wait" && idled > 3 && Goal?.Phase == Goal.Step.Working) { steps++; return "Waiting like this leads nowhere. Call when, with words that will be there when it is over, and end your turn."; }
         if (++steps > Limit) return Goal?.Phase == Goal.Step.Working ? "This round is full. Use no more tools and answer only with a dash. You go on at once in a new round, with the milestones you have." : "That was the last step allowed. Tell the user where things stand.";
         if (Dry != null) { if (DryGuard?.Invoke(name, a) is Guard.Say.Ask q && !await Question(q.Q, q.K)) return Refused(); if (turn != mine) return Halted; Set(Stage.Acting); return Dry(name, a); }
         Task<string> go(Guard.Say s, string what, Func<string?> f, double most = 1.3, Guard.Near? near = null, Mandate.Act? act = null, Func<bool>? still = null, Func<string>? news = null, Dictionary<string, string>? keep = null) => turn == mine ? Go(name, a, mine, more, s, what, f, most, near, act, still, news, keep) : Task.FromResult(Halted);

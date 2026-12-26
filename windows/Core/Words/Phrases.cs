@@ -61,6 +61,8 @@ public static class Phrases {
         return w.Length < 3 ? 0.9 : 0.7;
     }
     /// "Are you there?", "what happened?", "jaldi karo": no request of its own.
+    /// They said its name, the way recognizers write it, so it is meant for certain.
+    public static bool Named(string t) => t.Has("(?i)\\b(blink(y|i|ie|ey|ee)|blinkys)\\b|ब्लिंकी|ब्लिन्की");
     public static bool Nudge(string t) { var p = Plain(t); return p != "" && p.Parts().Length <= 8 && p.Has("^(hey |hi |ok |okay |so |but |arre |arey )?(hello|hello hello|are you (there|listening|working|alive|still there)( now)?|you there|(so )?what happened( now)?|what are you doing( now)?|why (are|re) you not (replying|answering|doing anything|working)|you (are|re) not (even )?(replying|answering|doing anything)( to me)?|come on|come on man|hurry( up)?|faster|jaldi|jaldi karo|jaldi kar|kya hua|kya kar rahe ho|kya ho raha hai|sun rahe ho|ho gaya|still (there|working|thinking)|any update|done yet)$"); }
     static readonly HashSet<string> thin = ["the", "a", "an", "is", "are", "there", "any", "in", "on", "of", "to", "for", "at", "this", "that", "my", "me", "i", "you", "please", "can", "could", "just", "now", "hey", "and", "so", "do", "ppt", "powerpoint", "presentation", "ka", "ki", "ke", "ko"];
     /// The same request again. Every word that carries a meaning has to be in both: "send it to Riya" and "send it to Maya" are two different things.

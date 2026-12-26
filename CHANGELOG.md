@@ -2,6 +2,16 @@
 
 What changed for people who use Blinkline, newest first. Each version's section is also the text of its [GitHub release](https://github.com/Sumitroxx/blinkline/releases).
 
+## 0.5.1 (26 December 2026)
+
+Blinky on Windows starts sooner and stays quiet when you talk to somebody else.
+
+- **Steps begin while Claude is still writing the plan,** as on the Mac. Opening, typing and ordinary clicks start with the first finished step. Whatever sends, ends or can't be undone still waits for the whole plan, and every step passes the same safety check as before.
+- **Talk in the room:** while the microphone stays open, no "Thinking" bubble pops up for words that weren't meant for Blinky. It appears once Claude has decided, after three seconds, or at once when you say its name.
+- **The log shows where the time went:** when Claude began to answer, when the first step was there, and how much text was asked with. Only numbers.
+
+Tested on one Windows 11 laptop with a stand-in for Claude: a plan that arrives slowly, one that changes halfway, one that breaks off, and a stop in the middle. The gain with the real Claude depends on the length of the plan. For a short one it is a few tenths of a second.
+
 ## 0.5.0 (26 December 2026)
 
 Blinkline for Windows, as a preview.
