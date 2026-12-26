@@ -11,7 +11,7 @@ struct Goal: Equatable {
     /// back: Claude can answer again. hitch: something went wrong where it waits. peek: nothing moves there any more.
     enum Why: Equatable { case came, late, closed, broke, unfinished, own, aside, asked, back, hitch, peek }
     enum Next: Equatable { case go(String), stop(String) }
-    static let tries = 3, nudges = 3, most = 30, hours = 6.0          // failed tries, turns that ended early in a row, rounds, and how long in all
+    static let tries = 3, nudges = 3, most = 60, hours = 6.0          // failed tries, turns that ended early in a row, rounds, and how long in all
 
     let id: UUID, ask: String, until: String; private(set) var begun: Date
     var phase = Phase.working { didSet { if phase == .held, oldValue != .held { paused = Date() } else if phase != .held, let p = paused { begun += max(0, Date().timeIntervalSince(p)); paused = nil } } }          // the time it waits for you isn't its own

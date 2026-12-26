@@ -138,6 +138,43 @@ struct Job: Equatable {
     }
 }
 
+extension Job {
+    /// They gave the whole thing away: "take the lead", "finish the whole process", "keep going until it's done".
+    static func leads(_ ask: String) -> Bool {
+        let s = ask.lowercased().replacingOccurrences(of: "’", with: "'"); func has(_ p: String) -> Bool { s.range(of: p, options: .regularExpression) != nil }
+        guard !has("^\\W*(how|what|why|where|when|who|which|is|are|was|did|does|explain|tell me|stop|don't|do not)\\b|\\b(don't|do not|never) (take the lead|take over|keep going|finish)\\b") else { return false }
+        return has("\\b(take the lead|take over|take charge|see it through|don't stop (until|till)|keep (going|working|watching|at it)|(do|handle|finish|manage) everything|get (it|this|that|everything) done)\\b|\\b(do|finish|complete|handle|run|manage) (the |this |that |my )?(whole|entire|full|complete|rest of the) \\w+|\\b(until|till) (it|that|this|they|everything|all|the \\w+)\\b.{0,40}\\b(done|finished|ready|works?|complete)\\b|\\b(poora|pura|poori|puri|sab|sara) .{0,24}\\b(karo|kar do|kar dena|khatam|complete)\\b|(पूरा|सब).{0,24}(करो|कर दो|कर देना|खत्म)")
+    }
+}
+
+/// The answer of another assistant. Nobody has to know which words will be on the screen, or how long it takes: it is there when the chat is no longer busy and has come to rest.
+struct Answered: Equatable {
+    private(set) var moved: Date, saw = false, changed = false; private var last: String?, patience: Double, still: Double
+    /// looked: how often in a row it looked and nothing had happened. Then it takes longer until the next look.
+    init(at: Date, looked: Int = 0) { moved = at; let k = pow(2, Double(min(looked, 6))); patience = min(3600, 600 * k); still = min(3600, 60 * k) }
+    /// These are names of buttons, so they have to be a whole line. The same words in a sentence say nothing.
+    static func busy(_ l: [String]) -> Bool { l.contains { hit("^(stop|interrupt|(stop|cancel) (response|generating|streaming|answering|generation|message|claude|task)( button)?)$", $0) || hit("\\besc to (interrupt|cancel)\\b", $0) } }
+    /// It wants a permission. That is no answer, but it goes no further either.
+    static func asks(_ l: [String]) -> Bool { l.contains { hit("^(allow once|always allow|allow always|allow for this (chat|session|task)|deny|don.t allow)( button)?$", $0) } }
+    private static func hit(_ p: String, _ s: String) -> Bool { s.count < 200 && s.range(of: p, options: [.regularExpression, .caseInsensitive]) != nil }
+    /// This step sends something to a chat.
+    static func sends(_ step: String, _ label: String) -> Bool {
+        let l = label.lowercased().trimmingCharacters(in: .whitespaces); if step == "key" { return ["return", "enter", "cmd+return", "cmd+enter", "command+return", "command+enter"].contains(l.replacingOccurrences(of: " ", with: "")) }
+        return step == "click" && hit("^(send|submit)( (message|prompt|reply|now))?( button)?$", l)
+    }
+    static let then = "read the whole new answer. If it asks something, answer it from the task. If work is left, give the next step and send it. Go on like that until the whole job is done, then call goal with action finished"
+    /// lines: what is in the window, the end first. Nil: it couldn't be read now.
+    mutating func look(_ lines: [String]?, now: Date) -> Goal.Why? {
+        guard let l = lines else { return now.timeIntervalSince(moved) > patience ? .peek : nil }
+        let t = String(l.joined(separator: "\n").prefix(4000)).replacingOccurrences(of: #"\b\d+(:\d\d)+\b( ?[ap]m)?|\b(\d+ \w+ ago|just now)\b"#, with: "", options: .regularExpression)
+        if let a = last { if a != t { changed = true; moved = now } } else { moved = now }; last = t; let quiet = now.timeIntervalSince(moved)
+        if Answered.asks(l) { return quiet >= 6 ? .came : nil }
+        if Answered.busy(l) { saw = true; return quiet > patience ? .peek : nil }
+        // With a Stop button it is clear when it is over. Without one, a pause has to be long enough to be no pause for thought.
+        if saw || changed { return quiet >= (saw ? 6 : 40) ? .came : nil }; return quiet > still ? .peek : nil
+    }
+}
+
 /// Watches a window while something takes its time: an upload, a build, an answer.
 struct Stay: Equatable {
     let words: [String], gone: Bool, chat: Bool, begun: Date; private(set) var moved: Date, there = 0; private var raw = "", last = "", first: Set<String>?, patience: Double
@@ -157,6 +194,8 @@ struct Stay: Equatable {
     }
     /// The time is up, but it still moves, as with a big file on a slow line. Then it gets the same time once more.
     func moving(_ now: Date, _ until: Date) -> Bool { now.timeIntervalSince(moved) < 120 && now < until.addingTimeInterval(until.timeIntervalSince(begun)) }
+    /// The time is up. While something still moves, it wasn't a way that failed, only worth a look.
+    func ends(_ now: Date) -> Goal.Why { now.timeIntervalSince(moved) < 120 ? .peek : .late }
 }
 
 /// Why Claude couldn't answer. Nothing of this is a way that failed, so it waits and doesn't use up a try. A sign-out isn't in here: that needs you.

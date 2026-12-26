@@ -2,6 +2,27 @@
 
 What changed for people who use Blinkline, newest first. Each version's section is also the text of its [GitHub release](https://github.com/Sumitroxx/blinkline/releases).
 
+## 0.4.1 (26 December 2026)
+
+Blinky keeps going when another chat needs minutes, or an hour, to answer.
+
+**Fixed**
+
+- **It stopped watching after it had sent a message to another assistant.** You had to wake it for every answer. Now the app itself waits until the answer is complete, reads it, does the next step and goes on until the job is done.
+- An answer that took longer than expected counted as a failed try. It no longer does.
+- In very long chats the end of an answer could go unnoticed.
+
+**Better**
+
+- "Take the lead", "finish the whole process" and similar words now open a task that stays open until it is done.
+- If you only send one message to an assistant, Blinky tells you when the answer is there.
+- A task may take 60 rounds instead of 30. It still ends after three failed tries or six hours, and still asks before anything is paid, deleted or sent that you didn't name.
+- While a task runs, the screen stays on, for up to an hour after you last touched the Mac. If you lock it, the task waits until you unlock it.
+
+**Not tried yet**
+
+- A real chat on a real Mac. It was tested with simulated chats that took between 20 seconds and 45 minutes for each answer.
+
 ## 0.4.0 (26 December 2026)
 
 Blinky does longer jobs by itself, remembers them, and can be used from your phone.

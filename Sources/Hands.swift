@@ -190,6 +190,18 @@ final class Hands {
         }
         go(w, 0); return (early ? .unsure : .no, o.joined(separator: "\n"))
     }
+    /// What stands in a window, read from its end, because that is where a chat goes on. In a long chat the beginning may be missing. Kept in memory only.
+    static func end(of w: AXUIElement) -> (Seen, [String]?) {
+        func get(_ e: AXUIElement, _ k: String) -> AnyObject? { var v: CFTypeRef?; return AXUIElementCopyAttributeValue(e, k as CFString, &v) == .success ? v : nil }
+        AXUIElementSetMessagingTimeout(w, 1); var v: CFTypeRef?; let err = AXUIElementCopyAttributeValue(w, "AXRole" as CFString, &v); var pid: pid_t = 0; AXUIElementGetPid(w, &pid); if err == .invalidUIElement || pid > 0 && kill(pid, 0) != 0 { return (.gone, nil) }; if err != .success { return (.unsure, nil) }
+        var n = 0, all = 0, o: [String] = []; let began = Date()
+        func go(_ e: AXUIElement, _ d: Int) {
+            n += 1; if d > 70 || n > 4000 || all > 20_000 || Date().timeIntervalSince(began) > 1.5 { return }; if get(e, "AXSubrole") as? String == "AXSecureTextField" { return }
+            for c in (get(e, "AXChildren") as? [AXUIElement] ?? []).reversed() { go(c, d + 1) }
+            for k in ["AXValue", "AXDescription", "AXTitle"] { if let t = (get(e, k) as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty, o.last != t { o.append(String(t.prefix(2000))); all += min(2000, t.count) } }
+        }
+        go(w, 0); return o.isEmpty ? (.unsure, nil) : (.no, o)
+    }
     /// Do these words appear anywhere in that window? Unsure when it is too much to look through.
     static func contains(_ w: AXUIElement, _ words: String) -> Seen {
         func get(_ e: AXUIElement, _ k: String) -> AnyObject? { var v: CFTypeRef?; return AXUIElementCopyAttributeValue(e, k as CFString, &v) == .success ? v : nil }

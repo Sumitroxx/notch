@@ -200,13 +200,15 @@ final class Watch: NSObject, ObservableObject, SCStreamOutput, SCStreamDelegate 
 
     // MARK: tell me when
 
-    struct Wait: Identifiable { let id = UUID(); var task: UUID?; let window: AXUIElement; let app: String, words: String, gone: Bool, say: String, until: Date; var place: (title: String, page: String); var there = 0; var stay: Stay? }
+    struct Wait: Identifiable { let id = UUID(); var task: UUID?; let window: AXUIElement; let app: String, words: String, gone: Bool, say: String, until: Date; var place: (title: String, page: String); var there = 0; var stay: Stay?; var reply: Answered? }
     @Published private(set) var waits: [Wait] = []
     private var clock: Timer?
     /// Keeps an eye on one window and speaks up when some words appear in it, or go away.
-    func tell(_ w: AXUIElement, _ app: String, _ words: String, gone: Bool, say: String, minutes: Double, task: UUID? = nil, looked: Int = 0) {
+    func tell(_ w: AXUIElement, _ app: String, _ words: String, gone: Bool, say: String, minutes: Double, task: UUID? = nil, looked: Int = 0, reply: Bool = false) {
         if let task { waits.removeAll { $0.task == task } }          // a task waits for one thing at a time
-        waits.append(Wait(task: task, window: w, app: app, words: words.lowercased(), gone: gone, say: say, until: Date().addingTimeInterval(max(1, min(240, minutes)) * 60), place: Hands.place(of: w), stay: task == nil ? nil : Stay(words, gone: gone, at: Date(), looked: looked, chat: Goal.assistant(app, Hands.place(of: w).page)))); if waits.count > 5 { waits.remove(at: waits.firstIndex { $0.task == nil } ?? 0) }
+        // A task that waits for another assistant waits for its answer, however long that takes. Anything else in a task gets at least 20 minutes: a guess that was too short is no way that failed.
+        let at = Hands.place(of: w), chat = Goal.assistant(app, at.page), answer = reply || task != nil && chat, long = task == nil ? max(1, min(240, minutes)) : answer ? Goal.hours * 60 : max(20, min(240, minutes))
+        waits.append(Wait(task: task, window: w, app: app, words: words.lowercased(), gone: gone, say: say, until: Date().addingTimeInterval(long * 60), place: at, stay: task == nil || answer ? nil : Stay(words, gone: gone, at: Date(), looked: looked, chat: chat), reply: answer ? Answered(at: Date(), looked: looked) : nil)); if waits.count > 5 { waits.remove(at: waits.firstIndex { $0.task == nil } ?? 0) }
         if clock == nil { clock = Timer.scheduledTimer(withTimeInterval: 2.5, repeats: true) { [weak self] _ in self?.tick() } }
     }
     func drop(_ id: UUID) { waits.removeAll { $0.id == id }; if waits.isEmpty { clock?.invalidate(); clock = nil } }
@@ -217,14 +219,17 @@ final class Watch: NSObject, ObservableObject, SCStreamOutput, SCStreamDelegate 
     /// Another tab is in front in that window. A chat may change its title or its address while it answers, but not both.
     static func elsewhere(_ a: (title: String, page: String), _ b: (title: String, page: String)) -> Bool { a.title != b.title && a.page != b.page }
     private func tick() {
-        guard !reading, !waits.isEmpty else { return }; reading = true; let l = waits
+        guard !reading, !waits.isEmpty else { return }; reading = true; Helper.shared.stayUp(); let l = waits
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            let r = l.map { w -> (UUID, Hands.Seen, (title: String, page: String), String?) in let p = Hands.place(of: w.window); if Watch.elsewhere(w.place, p) { return (w.id, .unsure, p, nil) }; guard w.stay != nil else { return (w.id, Hands.contains(w.window, w.words), p, nil) }; let t = Hands.words(of: w.window); return (w.id, t.0, p, t.1) }
+            let r = l.map { w -> (UUID, Hands.Seen, (title: String, page: String), String?, [String]?) in let p = Hands.place(of: w.window); if Watch.elsewhere(w.place, p) { return (w.id, .unsure, p, nil, nil) }; if w.reply != nil { let t = Hands.end(of: w.window); return (w.id, t.0, p, nil, t.1) }; guard w.stay != nil else { return (w.id, Hands.contains(w.window, w.words), p, nil, nil) }; let t = Hands.words(of: w.window); return (w.id, t.0, p, t.1, nil) }
             DispatchQueue.main.async { guard let self else { return }; self.reading = false
-                for (id, seen, place, text) in r {
+                for (id, seen, place, text, lines) in r {
                     guard let i = self.waits.firstIndex(where: { $0.id == id }) else { continue }; let w = self.waits[i]; if !Watch.elsewhere(w.place, place) { self.waits[i].place = place }
+                    if w.reply != nil, seen != .gone {
+                        if let why = self.waits[i].reply!.look(lines, now: Date()), why == .came || w.task != nil { self.over(w, why, w.say, w.app) } else if Date() > w.until { self.over(w, .late, "Still no answer", "I stopped watching \(w.app)") }; continue
+                    }
                     if w.stay != nil, seen != .gone, let why = self.waits[i].stay!.look(text, whole: seen == .no, now: Date()) { self.over(w, why, w.say, w.app); continue }; if w.stay?.moving(Date(), w.until) == true, seen != .gone { continue }
-                    if Date() > w.until { self.over(w, .late, "Still waiting for it", "I stopped watching \(w.app)"); continue }
+                    if Date() > w.until { self.over(w, w.stay?.ends(Date()) ?? .late, "Still waiting for it", "I stopped watching \(w.app)"); continue }
                     if w.stay != nil, seen != .gone { continue }
                     switch seen {
                     case .gone: self.over(w, .closed, "That window was closed", w.app)
