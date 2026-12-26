@@ -2,6 +2,17 @@
 
 What changed for people who use Blinkline, newest first. Each version's section is also the text of its [GitHub release](https://github.com/Sumitroxx/blinkline/releases).
 
+## 0.4.5 (26 December 2026)
+
+Fewer questions, and "yes to all" is understood.
+
+- **A "Yes to all" button** in the box, for when your voice isn't understood.
+- **"Don't ask me again" and "yes to all" are heard better:** also when the recognizer writes them down a little wrong, when only one of the two recognizers got it, and when a pause after "yes" cuts the sentence in two. You can also say it when no box is open.
+- **It lasts longer:** for the task, and for everything you ask for in the next 30 minutes. A "no" to a box or "ask me first" ends it. It never counts for requests from the phone or for night jobs.
+- **Ordinary words no longer count as risky.** "Look at this" or "set the title" was taken for the programs `at` and `set`, so Blinky asked again in Terminal and in chats with other assistants.
+- **Unusual prompts:** after one yes, Blinky knows how the prompt of your terminal ends. A clock at the right edge doesn't matter any more.
+- **If it still asks, the box always says why.**
+
 ## 0.4.4 (26 December 2026)
 
 "Don't ask me again" holds for every command that follows.

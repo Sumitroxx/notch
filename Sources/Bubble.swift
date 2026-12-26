@@ -9,6 +9,8 @@ final class Bubble: ObservableObject {
     @Published private(set) var facts = ""
     /// The word on the button that says yes. Nil when nothing is asked.
     @Published private(set) var ask: String?
+    /// There is a third button: yes to this one and to those that follow.
+    @Published private(set) var all = false
     /// The reminder it shows. Then the buttons are "In 10 min" and "Got it".
     @Published private(set) var ring: Int?
     @Published private(set) var writing = false
@@ -24,11 +26,11 @@ final class Bubble: ObservableObject {
     private var panel: NSPanel?, bye: DispatchWorkItem?, due: DispatchWorkItem?, since = Date.distantPast, top = CGPoint.zero, closing = false, aside = false
     var visible: Bool { panel?.isVisible == true && (panel?.alphaValue ?? 0) > 0.05 }
 
-    func say(_ l: String, _ f: String = "", ask a: String? = nil, more: Bool = false, ring r: Int? = nil) {
+    func say(_ l: String, _ f: String = "", ask a: String? = nil, more: Bool = false, ring r: Int? = nil, all every: Bool = false) {
         guard !l.isEmpty, Helper.fake == nil, Helper.dry == nil else { return }
         due?.cancel()
         if a != nil || !more || !visible || closing || face.isEmpty || l.unicodeScalars.first?.properties.isEmojiPresentation == true { face = Note.face(l, f, asks: a != nil) }
-        line = l; facts = f; ask = a; ring = r; writing = more; working = false; copied = false; if a != nil || !more { aside = false }; show(); bye?.cancel(); if a == nil, !more { leave(r == nil ? Note.stay(l + f) : 45) }
+        line = l; facts = f; ask = a; all = every && a != nil; ring = r; writing = more; working = false; copied = false; if a != nil || !more { aside = false }; show(); bye?.cancel(); if a == nil, !more { leave(r == nil ? Note.stay(l + f) : 45) }
     }
     /// What it is busy with. Clicks go through it, and an answer takes its place.
     func work(_ l: String) {
@@ -102,7 +104,7 @@ struct BubbleView: View {
             }.animation(Move.pop, value: face)
             if !b.facts.isEmpty { Text(b.facts).font(.system(size: 14.5 * k, weight: .medium)).lineSpacing(2 * k).foregroundStyle(.white.opacity(0.88)).lineLimit(b.ask == nil ? 6 : nil).padding(.leading, face.isEmpty ? 0 : 25 * k) }
             if b.ask == nil, let n = b.ring { HStack(spacing: 8 * k) { Spacer(minLength: 0); button("In 10 min", .white.opacity(0.17)) { AgendaDesk.shared.later(n) }; button("Got it", Color(hex: 0x1E7F4C)) { AgendaDesk.shared.seen(n) } }.padding(.top, 5 * k) }
-            if let y = b.ask { HStack(spacing: 8 * k) { Spacer(minLength: 0); button("No", .white.opacity(0.17)) { Helper.shared.reply(false) }; button(y, Color(hex: 0x1E7F4C)) { Helper.shared.reply(true) } }.padding(.top, 5 * k) }
+            if let y = b.ask { HStack(spacing: 8 * k) { Spacer(minLength: 0); button("No", .white.opacity(0.17)) { Helper.shared.reply(false) }; if b.all { button("Yes to all", .white.opacity(0.17)) { Helper.shared.yesToAll() } }; button(y, Color(hex: 0x1E7F4C)) { Helper.shared.reply(true) } }.padding(.top, 5 * k) }
         }
         .foregroundStyle(.white).fixedSize(horizontal: false, vertical: true).frame(width: width, alignment: .leading)
         .padding(.horizontal, 15 * k).padding(.vertical, 11 * k)

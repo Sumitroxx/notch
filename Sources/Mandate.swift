@@ -269,8 +269,11 @@ struct Mandates: Equatable {
     /// "Don't ask me again", and since when. met: who got something with your yes in this task.
     private(set) var leave: Date?, met = Set<String>(); private var hadLeave: Date?
     /// The same for a request you make while another task rests. Each has its own: a yes for one isn't a yes for the other.
-    private var side: Date?, beside = false, hadSide: Date?
-    mutating func permit(_ t: Date = Date()) { if beside { side = t; hadSide = t } else { leave = t; hadLeave = t } }
+    private var side: Date?, beside = false, hadSide: Date?, last: Date?, hadLast: Date?          // last: when you said it. It also counts for what you ask for in the half hour after that
+    mutating func permit(_ t: Date = Date()) { last = t; hadLast = t; if beside { side = t; hadSide = t } else { leave = t; hadLeave = t } }
+    /// A job that was given earlier begins with nothing.
+    mutating func forget() { leave = nil; side = nil; last = nil; hadLeave = nil; hadSide = nil; hadLast = nil }
+    static let span = 1800.0
     func free(_ alone: Bool, now t: Date = Date()) -> Bool { (alone || !beside ? leave : side).map { t.timeIntervalSince($0) < Goal.hours * 3600 } == true }
     mutating func meets(_ app: String, _ to: String) { if to.count > 1 { met.insert(app + "|" + to.lowercased()) } }
     /// Somebody you named in the task, or who already got something with your yes.
@@ -284,7 +287,8 @@ struct Mandates: Equatable {
     private var was: [Mandate?] = [nil, nil]              // before the last words
     /// Every sentence for Blinky, once. open: a longer task waits. more: it belongs to what it is doing, as an answer or a word in between.
     mutating func hear(_ said: String, others: [String] = [], phone: Bool = false, sure: Bool = true, open: Bool, more: Bool) {
-        hadLeave = leave; hadSide = side; if !more { beside = open; side = nil; met = open ? met : [] }; if !open, !more { leave = nil }; if ([said] + others).contains(where: Leave.withdrawn) { leave = nil; side = nil } else if !phone, sure, Leave.given(said) { if beside { side = Date() } else { leave = Date() } }
+        hadLeave = leave; hadSide = side; hadLast = last; if !more { beside = open; side = nil; met = open ? met : [] }; if !open, !more { leave = nil }; if !more, !phone, sure, let l = last, Date().timeIntervalSince(l) < Mandates.span { if beside { side = l } else { leave = l } }
+        if Leave.withdrawn(said) || others.contains(where: Leave.opposite) { leave = nil; side = nil; last = nil } else if !phone, sure, Leave.given(said) { last = Date(); if beside { side = Date() } else { leave = Date() } }
         was = [now, task]; aside = open && !more; if !open { task = nil }; task?.correct(said, others: others, phone: phone, sure: sure, aside: !more)
         if more, now != nil { now?.correct(said, others: others, phone: phone, sure: sure) } else if more, open { now = nil } else { now = Mandate(said, others: others, phone: phone, sure: sure); if !open, !more { went = [:] } }
     }
@@ -314,7 +318,7 @@ struct Mandates: Equatable {
     }
     func needless(_ said: String, alone: Bool = false) -> Bool { which(alone)?.needless(said) ?? false }
     /// The last words weren't for Blinky after all. An order in them is forgotten; a no in them stays, to be safe.
-    mutating func unheard() { leave = leave == nil ? nil : hadLeave; side = side == nil ? nil : hadSide; if now?.begun != was[0]?.begun { now = was[0] }; if task?.begun != was[1]?.begun { task = was[1] } }
+    mutating func unheard() { leave = leave == nil ? nil : hadLeave; side = side == nil ? nil : hadSide; last = last == nil ? nil : hadLast; if now?.begun != was[0]?.begun { now = was[0] }; if task?.begun != was[1]?.begun { task = was[1] } }
     /// You said no to a question: from here on everything is asked.
-    mutating func no() { task?.halt(); now?.halt(); leave = nil; side = nil }
+    mutating func no() { task?.halt(); now?.halt(); leave = nil; side = nil; last = nil }
 }
