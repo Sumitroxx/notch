@@ -93,7 +93,7 @@ public sealed record Moment(DateTimeOffset At) {
     /// The words side by side with one spelling for each. What was used for the time is blanked out, and the rest keeps the way it was said.
     public sealed class Scan {
         public string[] Said, Norm; public readonly HashSet<int> Used = [];
-        static readonly (string, string)[] tidy = [("(\\d) ?([ap])\\.? ?m\\b\\.?", "$1 $2m"), ("(\\d)(st|nd|rd|th)\\b", "$1$2"), ("\\bo ?'? ?clock\\b", "oclock"), ("(\\d{1,2})\\.(\\d{2})(?= ?(am|pm|baje|bje|oclock|बजे)\\b)", "$1:$2"), ("(\\d)-(?=[a-z])", "$1 "), ("(\\d)(?=(min|mins|minutes?|hrs?|hours?|baje|bje|ghante|sec)\\b)", "$1 "), ("(?<=[\\p{L}\\p{N}])([,;!?।])(?=\\S)", "$1 "), ("\\b(\\d{4}-\\d\\d-\\d\\d)T(?=\\d)", "$1 ")];
+        static readonly (string, string)[] tidy = [("(\\d) ?([ap])\\.? ?m\\b\\.?", "$1 $2m"), ("(\\d)(st|nd|rd|th)\\b", "$1$2"), ("\\bo ?'? ?clock\\b", "oclock"), ("(\\d{1,2})\\.(\\d{2})(?= ?(am|pm|baje|bje|oclock|बजे)\\b)", "$1:$2"), ("(?<=\\b(?:at|by|around|till|until) )(?<!(?:\\d ?[ap]\\.?m\\b|\\d:\\d\\d).*)([01]?\\d|2[0-3])\\.([0-5]\\d)(?!\\d|\\.\\d| ?(?:[%$€£₹]|(?:percent|per cent|dollars?|euros?|pounds?|rupees?|degrees?|lakhs?|crores?|million|billion|thousand|points?|kg|km|gb|mb)\\b))", "$1:$2"), ("(\\d)-(?=[a-z])", "$1 "), ("(\\d)(?=(min|mins|minutes?|hrs?|hours?|baje|bje|ghante|sec)\\b)", "$1 "), ("(?<=[\\p{L}\\p{N}])([,;!?।])(?=\\S)", "$1 "), ("\\b(\\d{4}-\\d\\d-\\d\\d)T(?=\\d)", "$1 ")];
         public Scan(string t) {
             var s = string.Concat(t.Replace("’", "'").Replace('\u202F', ' ').Select(c => !char.IsAscii(c) && CharUnicodeInfo.GetNumericValue(c) is var v && v is >= 0 and <= 9 && v == Math.Floor(v) ? (char)('0' + (int)v) : c));
             foreach (var (p, r) in tidy) s = Like.Swap(s, p, r, true);

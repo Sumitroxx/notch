@@ -2,6 +2,8 @@
 namespace Blinkline;
 
 public static class Hearing {
+    /// Which graphics card the speech engine should use, from the list it writes when it starts. One with its own memory (uma: 0) is a real card. Null: there is none.
+    public static int? Card(IEnumerable<string> log) => log.Select(l => Rx.Of(@"^ggml_vulkan: (\d+) = .*\| uma: 0 \|").Match(l)).FirstOrDefault(m => m.Success) is { } x ? int.Parse(x.Groups[1].Value) : null;
     public static string[] Words(string t) => [.. Letters.Cut(t.ToLowerInvariant().Replace('’', '\''), "'").Select(w => w.Trim('\'')).Where(w => w != "")];
     /// One row of the table that counts what is wrong, missing or too many.
     static void Row(int[] row, string a, string[] b) { int left = row[0]; row[0]++; for (int j = 0; j < b.Length; j++) { int up = row[j + 1]; row[j + 1] = Math.Min(Math.Min(up + 1, row[j] + 1), left + (a == b[j] ? 0 : 1)); left = up; } }

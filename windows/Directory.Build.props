@@ -1,0 +1,2 @@
+<!-- For every project here: a release names no folder of the PC it was built on. -->
+<Project><PropertyGroup Condition="'$(Configuration)' == 'Release'"><DebugType>none</DebugType><DebugSymbols>false</DebugSymbols><PathMap>$(MSBuildThisFileDirectory)=/blinkline/</PathMap></PropertyGroup></Project>

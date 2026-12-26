@@ -3,9 +3,15 @@
     <OutputType>WinExe</OutputType><TargetFramework>net10.0-windows10.0.22621.0</TargetFramework><TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
     <UseWPF>true</UseWPF><EnableWindowsTargeting>true</EnableWindowsTargeting><RuntimeIdentifier>win-x64</RuntimeIdentifier><SelfContained>true</SelfContained>
     <Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings><AllowUnsafeBlocks>true</AllowUnsafeBlocks><LangVersion>latest</LangVersion>
-    <AssemblyName>Blinkline</AssemblyName><RootNamespace>Blinkline</RootNamespace><Version>0.1.0</Version><ApplicationManifest>app.manifest</ApplicationManifest>
+    <AssemblyName>Blinkline</AssemblyName><RootNamespace>Blinkline</RootNamespace><ApplicationManifest>app.manifest</ApplicationManifest><ApplicationIcon>icon.ico</ApplicationIcon>
     <InvariantGlobalization>false</InvariantGlobalization><SatelliteResourceLanguages>en</SatelliteResourceLanguages><EmbedInteropTypes>false</EmbedInteropTypes>
   </PropertyGroup>
+  <!-- The version is in app.conf, for the Mac and for Windows. -->
+  <PropertyGroup><Version>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/../../app.conf')), 'VERSION="([0-9.]+)"').Groups[1].Value)</Version><IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion></PropertyGroup>
+  <!-- A release starts faster. -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'"><PublishReadyToRun>true</PublishReadyToRun></PropertyGroup>
+  <!-- The speech engine brings its files for Linux and the Mac along. Here only those for this kind of PC are needed. -->
+  <Target Name="OnlyWindows" AfterTargets="ComputeResolvedFilesToPublishList"><ItemGroup><ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="$([System.String]::Copy('%(RelativePath)').Replace('\','/').StartsWith('runtimes/')) And !$([System.String]::Copy('%(RelativePath)').Replace('\','/').Contains('/win-x64/')) And !$([System.String]::Copy('%(RelativePath)').Replace('\','/').StartsWith('runtimes/win-x64/'))" /></ItemGroup></Target>
   <ItemGroup><Using Include="Blinkline.Keep" Alias="Files" /></ItemGroup>
   <ItemGroup><EmbeddedResource Include="Blinky/prompt.txt" LogicalName="prompt.txt"/><EmbeddedResource Include="Blinky/tools.json" LogicalName="tools.json"/></ItemGroup>
   <ItemGroup><ProjectReference Include="../Core/Core.csproj" /></ItemGroup>

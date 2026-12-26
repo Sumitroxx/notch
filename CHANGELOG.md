@@ -2,6 +2,23 @@
 
 What changed for people who use Blinkline, newest first. Each version's section is also the text of its [GitHub release](https://github.com/Sumitroxx/blinkline/releases).
 
+## 0.5.0 (26 December 2026)
+
+Blinkline for Windows, as a preview.
+
+- **The panel and Blinky on Windows 11 and Windows 10,** written again in C# with the same rules for what it asks first. It needs no administrator rights to install or to run.
+- **Speech stays on the PC.** Whisper runs on the graphics card, on the real one if the PC has two. The model is downloaded once, when you ask for it, and checked against its fingerprint.
+- **What you say while the speech model still loads** is kept and understood afterwards.
+- **An instruction isn't typed as text.** `type "See you at six" into the message box, do not send it` types only the words in quotes.
+- **Times with a dot** such as "remind me tomorrow at 9.15" are understood, which is how the speech model writes them.
+- **`install.cmd`** installs, updates and builds from source. Windows lists the app in Settings, where it can be removed.
+
+Tested on one Windows 11 laptop, mostly with a stand-in for Claude and with recorded speech: clicking and typing in four apps, the question box by mouse and by voice, volume, brightness, music, reminders, a job at a set time, installing, updating and removing. 2,572 checks of the logic pass.
+
+The real Claude, a real voice and the talk key worked in a first short try.
+
+Not tried yet: longer work with the real Claude on Windows, a real night job, the camera mirror, switching Wi-Fi and dark mode, several screens, Windows 10.
+
 ## 0.4.5 (26 December 2026)
 
 Fewer questions, and "yes to all" is understood.

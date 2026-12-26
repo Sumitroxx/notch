@@ -15,6 +15,8 @@ public static class Rx {
 }
 public static class Text {
     public static string Pre(this string s, int n) => s.Length <= n ? s : s[..(char.IsHighSurrogate(s[n - 1]) ? n - 1 : n)];
+    /// At most n letters, and … shows that there was more.
+    public static string Upto(this string s, int n) => s.Length <= n ? s : s.Pre(n - 1).TrimEnd() + "…";
     public static string Suf(this string s, int n) => s.Length <= n ? s : s[(char.IsLowSurrogate(s[^n]) ? s.Length - n + 1 : s.Length - n)..];
     public static string[] Lines(this string s) => s.Split('\n');
     /// Small letters and digits with single spaces between them.

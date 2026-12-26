@@ -9,15 +9,20 @@ public sealed class Listener : IDisposable {
     /// How long a pause may be before the sentence counts as over, by what was said so far.
     public Func<string, double> Patience = _ => 1.0;
     /// "auto", or one language such as "en" or "hi".
-    public string Tongue = "auto"; public bool Lean; public Func<string>? Hint;
+    public string Tongue = "auto"; public readonly bool Lean; public Func<string>? Hint;
     public Action<string>? OnText; public Action<string>? OnDone; public Action? OnVoice; public Action<Exception>? OnError; public float Level => level;
     public bool Talking => talking; public double Took { get; private set; }
-    public Listener(string model) { factory = WhisperFactory.FromPath(model); }
+    /// The real graphics card, by the number the engine gives it. The graphics inside the processor often come first in its list, and there the big model takes eight seconds for a sentence instead of half of one.
+    static readonly Lazy<int?> card = new(() => { var l = new List<string>(); using var log = Whisper.net.Logger.LogProvider.AddLogger((_, m) => { if (m != null) lock (l) l.Add(m); }); WhisperFactory.GetRuntimeInfo(); lock (l) return Hearing.Card(l); });
+    public static int? Card => card.Value;
+    public Listener(string model) { Lean = Card == null; factory = WhisperFactory.FromPath(model, new WhisperFactoryOptions { UseGpu = true, GpuDevice = Card ?? 0, UseFlashAttention = true }); }
+    /// The very first time a graphics card needs a while to get ready, about fifteen seconds. Better before you speak than while you wait.
+    public async Task Warm() { await busy.WaitAsync(); try { await Words(new float[Rate]); } catch (Exception e) { OnError?.Invoke(e); } finally { busy.Release(); } }
     public void Open() { lock (gate) { Clear(); open = true; } }
     public void Shut() { lock (gate) { open = false; Clear(); } }
     void Clear() { sound.Clear(); voiced = quiet = sinceRead = early = 0; talking = false; text = ""; id++; cut?.Cancel(); cut = null; }
     /// Ends the sentence now, for a key that is let go.
-    public void Finish() { lock (gate) { if (open && talking) Over(); } }
+    public void Finish() { lock (gate) { if (!open) return; if (talking) Over(); else if (OnDone is { } f) Task.Run(() => f("")); } }
     /// Takes sound at 16 kHz, one channel, in small pieces.
     public void Feed(ReadOnlySpan<float> s) {
         double e = 0; foreach (var x in s) e += x * x; var r = Math.Sqrt(e / Math.Max(1, s.Length)); level = (float)(level * .6 + Math.Min(1, r * 9) * .4);

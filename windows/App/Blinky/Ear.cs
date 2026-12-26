@@ -3,7 +3,7 @@ using System.IO; using System.Net.Http; using System.Security.Cryptography; usin
 namespace Blinkline;
 
 public sealed class Ear {
-    public static readonly Ear Shared = new(); Listener? l; WasapiCapture? mic; readonly SemaphoreSlim gate = new(1, 1); long deaf; float rest; readonly List<float> piece = [];
+    public static readonly Ear Shared = new(); volatile Listener? l; readonly List<float> early = []; bool loading, ended; WasapiCapture? mic; readonly SemaphoreSlim gate = new(1, 1); long deaf; float rest; readonly List<float> piece = [];
     public Action<string>? OnText, OnDone, Note; public Action? OnVoice; public Func<string, double> Patience = _ => 1; public Func<string>? Hint; public bool Open { get; private set; } public float Level => l?.Level ?? 0; public bool Talking => l?.Talking ?? false; public string Engine { get; private set; } = "";
     /// The models, with their size and fingerprint. A download that isn't exactly this is thrown away.
     public record Model(string File, long Size, string Sum, string About);
@@ -20,31 +20,37 @@ public sealed class Ear {
         try {
             using var h = new HttpClient { Timeout = TimeSpan.FromMinutes(60) }; using var r = await h.GetAsync("https://huggingface.co/ggerganov/whisper.cpp/resolve/main/" + m.File, HttpCompletionOption.ResponseHeadersRead); if (!r.IsSuccessStatusCode) return $"The download was refused ({(int)r.StatusCode}). Try again later.";
             using (var sum = IncrementalHash.CreateHash(HashAlgorithmName.SHA256)) { await using (var s = await r.Content.ReadAsStreamAsync()) await using (var f = File.Create(part)) { var b = new byte[1 << 17]; long got = 0; int n; while ((n = await s.ReadAsync(b)) > 0) { got += n; if (got > m.Size) return "The download is not the expected file, so it was thrown away."; sum.AppendData(b, 0, n); await f.WriteAsync(b.AsMemory(0, n)); Progress = (double)got / m.Size; step?.Invoke(Progress); } } if (Convert.ToHexStringLower(sum.GetHashAndReset()) != m.Sum) return "The download is not the expected file, so it was thrown away."; }
-            File.Move(part, At(m), true); return null;
+            File.Move(part, At(m), true); _ = Shared.Prepare(); return null;
         } catch (Exception e) { return "The download stopped: " + e.Message; } finally { Progress = -1; try { File.Delete(part); } catch { } }
     }
-    /// Opens the microphone. Returns null when it listens, or what is missing.
-    public async Task<string?> Start() {
+    /// Loads the model right after the download, so the slow first time is over before you speak.
+    public async Task Prepare() { await gate.WaitAsync(); try { if (l == null && Ready) { await Load(); await l!.Warm(); Note?.Invoke("speech is ready"); } } catch (Exception e) { Note?.Invoke("speech model: " + e.Message); } finally { gate.Release(); } }
+    async Task Load() { var m = Fits; var x = await Task.Run(() => new Listener(At(m))); Engine = Whisper.net.LibraryLoader.RuntimeOptions.LoadedLibrary?.ToString() ?? ""; x.OnError = e => Note?.Invoke("speech: " + e.Message); Note?.Invoke($"speech runs on {Engine}, {(Listener.Card is { } c ? "graphics card " + c : "no graphics card")}, with {m.File}"); l = x; }
+    /// Opens the microphone. Returns null when it listens, or what is missing. sound: false in a test, which gives the sound itself.
+    public async Task<string?> Start(bool sound = true) {
         await gate.WaitAsync(); try {
-            if (Open) return null; if (!Ready) return "The speech model isn't here yet\nOpen Settings, Blinky, and press Get it"; Open = true;
-            if (l == null) { var m = Fits; try { l = await Task.Run(() => new Listener(At(m))); } catch (Exception e) { Open = false; Note?.Invoke("speech model: " + e.Message); return "The speech model can't be loaded\n" + e.Message.Pre(80); } Engine = Whisper.net.LibraryLoader.RuntimeOptions.LoadedLibrary?.ToString() ?? ""; l.Lean = !Engine.Contains("Vulkan") && !Engine.Contains("Cuda"); Note?.Invoke($"speech runs on {Engine} with {m.File}"); l.OnError = e => Note?.Invoke("speech: " + e.Message); }
-            l.OnText = t => { if (Open) OnText?.Invoke(t); }; l.OnDone = t => { if (Open || t.Length > 0) OnDone?.Invoke(t); }; l.OnVoice = () => OnVoice?.Invoke(); l.Patience = t => Patience(t); l.Hint = () => Hint?.Invoke() ?? ""; l.Tongue = Prefs.Str("tongue", "auto"); l.Open();
+            if (Open) return null; if (!Ready) return "The speech model isn't here yet\nOpen Settings, Blinky, and press Get it"; Open = true; lock (early) { early.Clear(); loading = true; ended = false; }
             try {
-                if (mic == null) { using var e = new MMDeviceEnumerator(); var d = e.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Communications); mic = new WasapiCapture(d, true, 50); mic.DataAvailable += Take; mic.RecordingStopped += (_, x) => { if (x.Exception != null) { Note?.Invoke("microphone: " + x.Exception.Message); var was = Open; Drop(); if (was) { Open = false; _ = Task.Run(async () => { await Task.Delay(700); await Start(); }); } } }; }          // another microphone was plugged in
-                mic.StartRecording(); return null;
+                if (sound && mic == null) { using var e = new MMDeviceEnumerator(); var d = e.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Communications); mic = new WasapiCapture(d, true, 50); mic.DataAvailable += Take; mic.RecordingStopped += (_, x) => { if (x.Exception != null) { Note?.Invoke("microphone: " + x.Exception.Message); var was = Open; Drop(); if (was) { Open = false; _ = Task.Run(async () => { await Task.Delay(700); await Start(); }); } } }; }          // another microphone was plugged in
+                if (sound) mic!.StartRecording();
             } catch (Exception e) { Open = false; Drop(); Note?.Invoke("microphone: " + e.Message); return e is UnauthorizedAccessException || e.HResult == unchecked((int)0x80070005) ? "Windows blocks the microphone\nSettings, Privacy, Microphone, desktop apps: On" : "No microphone was found"; }
+            // The microphone is open first. What you say while the model still loads is kept and read then.
+            if (l == null) try { await Load(); } catch (Exception e) { Stop(); Note?.Invoke("speech model: " + e.Message); return "The speech model can't be loaded\n" + e.Message.Pre(80); }
+            var x = l!; x.OnText = t => { if (Open) OnText?.Invoke(t); }; x.OnDone = t => { if (Open || t.Length > 0) OnDone?.Invoke(t); }; x.OnVoice = () => OnVoice?.Invoke(); x.Patience = t => Patience(t); x.Hint = () => Hint?.Invoke() ?? ""; x.Tongue = Prefs.Str("tongue", "auto");
+            lock (early) { loading = false; if (!Open) return null; x.Open(); var a = early.ToArray(); for (int i = 0; i < a.Length; i += Listener.Rate / 20) x.Feed(a.AsSpan(i, Math.Min(Listener.Rate / 20, a.Length - i))); early.Clear(); if (ended) x.Finish(); } return null;
         } finally { gate.Release(); }
     }
     void Drop() { var m = mic; mic = null; try { m?.Dispose(); } catch { } }
-    public void Stop() { Open = false; l?.Shut(); try { mic?.StopRecording(); } catch { } }
-    public void Finish() => l?.Finish();
+    public void Stop() { Open = false; lock (early) early.Clear(); l?.Shut(); try { mic?.StopRecording(); } catch { } }
+    public void Finish() { lock (early) { if (loading) ended = true; else l?.Finish(); } }
+    internal void Give(float[] s) { lock (early) { if (!loading) l?.Feed(s); else if (early.Count < Listener.Rate * 28) early.AddRange(s); } }
     /// While it speaks itself, it doesn't listen to its own voice.
     public void Deaf(double s) { Interlocked.Exchange(ref deaf, Math.Max(Interlocked.Read(ref deaf), Environment.TickCount64 + (long)(s * 1000))); }
     void Take(object? o, WaveInEventArgs a) {
         if (!Open || mic is not { } m || Environment.TickCount64 < Interlocked.Read(ref deaf)) return; var f = m.WaveFormat; int size = f.BlockAlign, n = a.BytesRecorded / size, ch = f.Channels, bits = f.BitsPerSample; var b = a.Buffer; double step = f.SampleRate / (double)Listener.Rate; piece.Clear();
         float One(int i) { float s = 0; for (int c = 0; c < ch; c++) { int p = i * size + c * bits / 8; s += bits == 32 ? BitConverter.ToSingle(b, p) : bits == 16 ? BitConverter.ToInt16(b, p) / 32768f : 0; } return s / ch; }
         // From the microphone's own rate down to 16 kHz: the average of what falls into each step.
-        double at = rest; while (at + step <= n) { float s = 0; int c = 0; for (int i = (int)at; i < (int)(at + step) || c == 0; i++) { s += One(Math.Min(i, n - 1)); c++; } piece.Add(s / c); at += step; } rest = (float)(at - n); if (rest < 0) rest = 0; l?.Feed(piece.ToArray());
+        double at = rest; while (at + step <= n) { float s = 0; int c = 0; for (int i = (int)at; i < (int)(at + step) || c == 0; i++) { s += One(Math.Min(i, n - 1)); c++; } piece.Add(s / c); at += step; } rest = (float)(at - n); if (rest < 0) rest = 0; Give(piece.ToArray());
     }
 }
 /// Speaks the first line of an answer with the voices that Windows has.

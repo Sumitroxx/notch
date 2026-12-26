@@ -13,6 +13,15 @@ dist/Blinkline.app/Contents/MacOS/Blinkline --self-test        # must end with "
 
 The self-test clicks nothing and sends nothing. [How Blinky works](docs/how-it-works.md) describes two longer tests, `--judge` and `--flow`.
 
+The Windows version is in `windows/` and needs the free .NET 10 SDK:
+
+```bat
+dotnet run --project windows\Tests
+windows\build.cmd
+```
+
+The first line runs the checks and must end with "All checks passed". They cover only the logic, so they also run on Linux. The second line makes the package in `windows\dist`. A change to a safety rule needs a check in `windows/Core/Safety/SafetyChecks.cs`.
+
 ## Where things are
 
 | Part | Files in `Sources/` |

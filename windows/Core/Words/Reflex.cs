@@ -112,7 +112,7 @@ public static class Reflex {
             if (Maths.Eval(e.Replace(" ", "")) is { } v) { var r = Maths.Show(v, 4); return new($"{m[1]} is {r}", "answer", r) { Answer = true }; }
         }
         // plain dictation: only "type …" with the cursor in a text field. "Write to Riya that …" needs thinking.
-        if ((m = Full("type (?:this |down |out )?[:]?(.+)", raw.Bare())) != null && Full("(?:(?:an?|the|me|my|to|in|into|on|for|something|his|her|their|your)\\b.*|.* (?:in|into|on|to) (?:the |my )?\\S+(?: \\S+)?|.* (?:and|then|aur|phir) (?:then )?(?:press|hit|click|send|submit|enter|bhej|bhejo|search|post|save)\\b.*)", m[1]) == null) return new("Typed", "type", m[1]);
+        if ((m = Full("type (?:this |down |out )?[:]?(.+)", raw.Bare())) != null && Full("(?:(?:an?|the|me|my|to|in|into|on|for|something|his|her|their|your)\\b.*|.* (?:in|into|on|to) (?:the |my )?\\S+(?: \\S+)?|.* (?:and|then|aur|phir) (?:then )?(?:press|hit|click|send|submit|enter|bhej|bhejo|search|post|save)\\b.*|.* (?:in|into|on|to) (?:the |this |that |my )(?:\\S+ ){0,3}(?:box|field|chat|message|window|page|document|doc|note|cell|line|bar|form)\\b.*|.*\\b(?:do not|don.?t|dont|never|without) (?:\\S+ )?(?:press|hit|click|send|sending|submit|submitting|enter|post|posting|save|saving)\\b.*|[\"“'‘][^\"”]+[\"”'’],? \\S.*)", m[1]) == null) return new("Typed", "type", Full("[\"“]([^\"“”]+)[\"”]", m[1]) is { } q ? q[1] : m[1]);          // where it goes and what must not happen belong to the instruction, not to the text
         if (Phrases.Quick(s) is { } c2 && (s.StartsWith("note ") || !s.Has("\\b(and|then|aur|phir)\\b"))) return c2 with { Say = c2.Say.StartsWith('=') ? c2.Say : "Done" };
         return null;
     }

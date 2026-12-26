@@ -21,7 +21,7 @@ They share one app because Blinky shows itself in the panel: that it is listenin
 
 ## Install
 
-You need **macOS 15 or later**, on an Apple or Intel Mac. The glass look needs macOS 26.
+You need **macOS 15 or later**, on an Apple or Intel Mac. The glass look needs macOS 26. For a PC, see [Blinkline for Windows](#blinkline-for-windows-preview).
 
 **With Terminal.** This builds the app on your own Mac, so macOS opens it without a warning. If Apple's free Command Line Tools are missing, it asks macOS to install them first.
 
@@ -42,6 +42,40 @@ A short guide then asks what you use and sets it up.
 ![Four steps of the first-time guide, with sample data](docs/setup.png)
 
 </details>
+
+## Blinkline for Windows (preview)
+
+The same panel and the same Blinky, written again for Windows in C#. You need **Windows 11, or Windows 10 version 2004 or later**, on a 64-bit Intel or AMD PC. Blinky also needs [Claude Code](https://code.claude.com/docs/en/setup), signed in on that PC. It needs no administrator rights.
+
+Build it on your own PC with the free .NET 10 SDK (`winget install Microsoft.DotNet.SDK.10`). It takes about a minute. There is no ready-made download for Windows yet.
+
+```bat
+git clone https://github.com/Sumitroxx/blinkline.git
+blinkline\windows\install.cmd
+```
+
+Run it again to update. To remove Blinkline, use **Settings, Apps, Installed apps**. Your notes, reminders and settings stay unless you type `yes` when it asks.
+
+**First steps:** open Blinky's page and press **Get it** to download the speech model from Hugging Face, 574 MB for a PC with a real graphics card and 190 MB for others. Then hold the right `Alt` key and talk, or tap it to keep listening. `Esc` stops Blinky. Right `Ctrl` and `F8` can be the talk key too.
+
+**What is different from the Mac:**
+
+- Speech is turned into text only on the PC, with [Whisper](https://github.com/ggml-org/whisper.cpp). No sound leaves it.
+- There is no phone control, no `blinkline` command, no voice check and no alert when a Claude chat needs you. The Claude page still shows it.
+- Reminders and jobs at a set time only run while Blinkline is open and the PC is awake. For a job it also has to be unlocked.
+- Blinky recognizes the buttons of system dialogs in English and Hindi only.
+- Settings are in `%APPDATA%\Blinkline`, the speech model and the log in `%LOCALAPPDATA%\Blinkline`.
+
+**What was tested,** on one Windows 11 laptop with an Nvidia RTX 4050:
+
+- *Clicking and typing* in a test chat, Calculator, Notepad and Edge, and reading File Explorer. The plans came from a stand-in for Claude, not from the real one.
+- *The question box:* yes, no and "yes to all", with the mouse and spoken. Deleting and paying asked every time, also after "yes to all".
+- *Speech* with recordings of a computer voice. A command was understood about half a second after the last word, and about two seconds after it for the first one after a start. The small model on the graphics inside the processor took about 1.1 seconds per sentence, or 0.4 with a fixed language.
+- *Volume, brightness, play, pause and next, a timer, reminders,* also one that was missed while the app was closed, and a job one minute later.
+- *Installing, updating while it runs, and removing.*
+- *The real Claude, with a real voice and the talk key,* so far only for a few minutes. In one longer request it wrote in Notepad, calculated in Calculator and opened a web page. It then reported that it never saw the result, because the request named none.
+
+**Not tested yet:** longer work with the real Claude, a real night job, the camera mirror, switching Wi-Fi and dark mode, several screens, a screen scale other than 100%, Windows 10, and AMD graphics cards. Stay near while you try it.
 
 ## 1. Blinky, the voice helper
 
