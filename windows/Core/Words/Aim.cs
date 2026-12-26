@@ -4,6 +4,10 @@ using System.Collections.Concurrent; using System.Text.RegularExpressions;
 namespace Blinkline;
 
 public static class Aim {
+    /// A link that leads to another page, so that page is worth waiting for. One that only moves within this page isn't.
+    public static bool Leaves(string role, string target, string here) => role == "link" && Uri.TryCreate(target, UriKind.Absolute, out var t) && t.Scheme is "http" or "https" && target.Split('#')[0].TrimEnd('/') != here.Split('#')[0].TrimEnd('/');
+    /// After Return in such a field another page comes. In a chat it only sends.
+    public static bool Goes(string field) => Rx.Hit(@"\b(address|url|search|find|suche\w*|adresse?|buscar|rechercher|pesquisar|cerca)\b|खोज|सर्च", field) && !Rx.Hit(@"\b(message|chat|prompt|reply|comment)\b", field);
     /// A control on the screen: its number, name and role, and where it is.
     public record Item(int N, string Name, string Role, double X, double Y, double W, double H);
     /// The words of the name that was asked for, and what kind of thing it should be ("" when that wasn't said).

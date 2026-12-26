@@ -2,6 +2,29 @@
 
 What changed for people who use Blinkline, newest first. Each version's section is also the text of its [GitHub release](https://github.com/Sumitroxx/blinkline/releases).
 
+## 0.5.3 (26 December 2026)
+
+Blinky on Windows waits only as long as a page needs.
+
+- **No more guessed waiting:** Claude used to add a pause of one or two seconds after many clicks. In one evening of real use that was 22 of 95 seconds. Now the app itself notices when a page or an app opens, and goes on as soon as it is there, also between the steps of one plan.
+- **Slow servers:** a link names the page it leads to, so Blinky waits for that page for up to 3.5 seconds. The same goes for Return in an address or search field. A click that opens nothing costs about a third of a second.
+
+Tested in Edge with a page that takes 1.6 seconds, a quick one, one that changes without loading, plain buttons and the address field, with a stand-in for Claude. With the real Claude, eight requests led to 0 waiting steps instead of 4.
+
+## 0.5.2 (26 December 2026)
+
+Blinky on Windows hears you better.
+
+- **Soft voices and noisy rooms:** speech had to be ten decibels louder than the room to count, so a fan or some distance cut off words or whole sentences. Now it is told apart by the quiet moments between words. In a simulation with twelve sentences, a soft voice and a fan, the old way missed 4 sentences and cut 8, the new one none.
+- **Calmer words while you speak:** a word is shown once two readings agree on it. In a test with noise, wrong words in the live text went from 5 in 100 to fewer than 1. They appear a little later for that, by about two words.
+- **While you hold the talk key,** everything counts as meant for Blinky. A long pause no longer ends the sentence.
+- **The language is decided once in a sentence,** and one you are unlikely to speak needs far more certainty. This also makes the reading along twice as fast.
+- **The speech model is loaded soon after the start** on PCs with a real graphics card, so the first sentence needn't wait for it.
+- **Cleaner sound:** high tones are filtered out before the sound is slowed down to what the model hears.
+- **The log has numbers about each sentence:** its length, how loud voice and room were, the language, and how long reading took. Never the words.
+
+Tested with computer voices, noise and echo on one Windows 11 laptop. How it does with different accents hasn't been measured.
+
 ## 0.5.1 (26 December 2026)
 
 Blinky on Windows starts sooner and stays quiet when you talk to somebody else.

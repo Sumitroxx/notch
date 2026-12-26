@@ -172,6 +172,23 @@ public sealed class Hands {
         var t = Environment.TickCount64; Thread.Sleep((int)(least * 1000)); var r = Native.Frame(Front); var a = Mark(r); long calm = Environment.TickCount64;
         while (Environment.TickCount64 - t < most * 1000) { Thread.Sleep(55); var b = Mark(r); if (Differs(a, b) > 6) calm = Environment.TickCount64; a = b; if (Environment.TickCount64 - calm > still * 1000) return; }
     }
+    /// Where the front window is: which one, its title, and for a page its address and whether it is still loading.
+    public readonly record struct Stand(nint H, string Title, string Url, bool Loading);
+    IUIAutomationElement? paper; nint paperOf; string paperIs = "";
+    public Stand Stands(bool page) {
+        var h = Front; var t = Native.Title(h); if (!page) return new(h, t, "", false);
+        for (int go = 0; go < 2; go++) try {
+            if (paper == null || paperOf != h || paperIs != t) { paperOf = h; paperIs = t; paper = ui.ElementFromHandle(h).FindFirst(TreeScope.TreeScope_Descendants, ui.CreatePropertyCondition(30003, 50030)); } if (paper == null) return new(h, t, "", false);
+            var u = paper.GetCurrentPropertyValue(30045) as string ?? ""; return new(h, t, u, paper.GetCurrentPropertyValue(30096) is int s && (s & 0x800) != 0);
+        } catch { paper = null; }          // the page it was reading is gone, so another one is there or coming
+        return new(h, t, "", true);
+    }
+    /// After a step: notices within a moment whether something opens, and then waits until it is there. When nothing opens it costs only that moment.
+    public void Arrive(Stand was, bool page, double notice, double most) {
+        var t = Environment.TickCount64; double gone() => (Environment.TickCount64 - t) / 1000.0; Stand now; while (true) { now = Stands(page); if (now.H != was.H || now.Title != was.Title || now.Url != was.Url || now.Loading) break; if (gone() > notice) return; Thread.Sleep(35); }
+        // A page that changes its address by itself, without loading, gets its new title a little later.
+        double still = 0; while (gone() < most) { Thread.Sleep(45); var n = Stands(page); bool rest = !n.Loading && n == now && !(n.Url != was.Url && n.Title == was.Title && was.H == n.H && gone() < 1.6); if (!rest) still = gone(); now = n; if (gone() - still > .22) break; } Settle(.03, Math.Clamp(most - gone(), .2, .7), .12);
+    }
     public string Places() { (double s, double x, double y)? p; lock (gate) p = photo; return p is not { } q ? "" : string.Join(' ', Things.Where(t => t.Role != "taskbar item").OrderBy(t => t.N).Take(140).Select(t => $"{t.N}:{(int)((t.Frame.MidX - q.x) / q.s)},{(int)((t.Frame.MidY - q.y) / q.s)}")); }
     /// Goes through slides or pages with a key and takes a picture of each, until nothing changes any more. Then back to where it was.
     public (List<byte[]> pics, bool end) Flip(string key, int most, Func<int, bool> step) {

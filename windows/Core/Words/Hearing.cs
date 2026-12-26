@@ -14,6 +14,15 @@ public static class Hearing {
         string[] a = Letters.Seen(old), b = Letters.Seen(now); if (a.Length == 0 || b.Length == 0) return 1; var row = Enumerable.Range(0, b.Length + 1).ToArray(); int least = b.Length;
         foreach (var c in a) { Row(row, c, b); least = Math.Min(least, row[b.Length]); } return (double)Math.Min(least, row.Min()) / Math.Min(a.Length, b.Length);
     }
+    /// What can be shown while somebody still speaks: only the words that two readings in a row agree on. The last one is often half a word, and then something else is written for it.
+    public static string Steady(string before, string now) {
+        var a = before.Parts(); var b = now.Parts(); int n = 0; static string k(string w) => string.Concat(Words(w)); while (n < a.Length && n < b.Length && k(a[n]) == k(b[n])) n++; return string.Join(' ', b[..n]);
+    }
+    /// The language of a sentence. first: the best guess among all, near: the best among those this person is likely to speak. An accent easily looks like a language they never use, so that needs far more certainty.
+    /// Settled: it needn't be asked again in this sentence.
+    public static (string Tongue, bool Settled) Tongue((string? Name, double Sure) first, (string? Name, double Sure) near, IReadOnlyCollection<string> likely, string last) {
+        if (first.Name is { } f && (likely.Contains(f) ? first.Sure >= .6 : first.Sure >= .9)) return (f, true); return near.Name is { } n && (n == last || near.Sure >= .6) ? (n, near.Sure >= .8) : (last, false);
+    }
     public static bool Same(string a, string b) => Words(a).SequenceEqual(Words(b));
 
     /// One sentence while it is being recognized. After a pause a recognizer may start its text over, and then the first half would be lost.

@@ -29,9 +29,9 @@ public sealed partial class Helper {
     }
     public void Start() {
         var s = Senses.Shared; s.TalkKey = (int)Prefs.Num("talkKey", 165); s.Start(); s.TalkDown += () => Kit.Ui(Down); s.TalkUp += ok => Kit.Ui(() => Up(ok)); s.Escape += () => Kit.Ui(() => { Note("Escape"); Stop(); Listen(false); });
-        var e = Ear.Shared; e.Note = Note; e.OnText = t => Kit.Ui(() => Hears(t)); e.OnDone = t => Kit.Ui(() => Said(t)); e.Patience = t => Phrases.Patience(t, asked is { } a && Now - a < TimeSpan.FromSeconds(40), x => Reflex.All(x) != null); e.Hint = Words;
+        var e = Ear.Shared; e.Note = Note; e.OnText = t => Kit.Ui(() => Hears(t)); e.OnDone = t => Kit.Ui(() => Said(t)); e.Patience = t => Phrases.Patience(t, asked is { } a && Now - a < TimeSpan.FromSeconds(40), x => Reflex.All(x) != null); e.Hint = Words; e.Held = () => talking;
         Bubble.Shared.Answer = n => { if (n == 2) YesToAll(); else Reply(n == 1); }; Watch.Shared.Note = Note; Watch.Shared.Over = (w, y) => Kit.Ui(() => Over(w, y)); H.OnMove = (x, y) => Kit.Ui(() => Finger.Shared.Move(x, y)); H.OnPress = () => Kit.Ui(Finger.Shared.Tap);
-        AgendaDesk.Shared.Start(); if (Ready) On.After(2, () => { NewBrain(); Task.Run(() => brain!.Warm(Model)); }); Memory.Changed += () => Changed?.Invoke();
+        AgendaDesk.Shared.Start(); if (Ready && Ear.Card) On.After(6, () => Task.Run(Ear.Shared.Prepare)); if (Ready) On.After(2, () => { NewBrain(); Task.Run(() => brain!.Warm(Model)); }); Memory.Changed += () => Changed?.Invoke();
     }
     /// Names that are likely to be said now, so the speech model writes them right.
     string Words() { var l = Hearing.Hints(Learn.Names, H.Names, Desk.Apps.Select(a => a.Name).Take(20), !Ear.Card); return string.Join(", ", l); }
