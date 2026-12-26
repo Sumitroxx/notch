@@ -268,8 +268,10 @@ struct Mandates: Equatable {
 
     /// "Don't ask me again", and since when. met: who got something with your yes in this task.
     private(set) var leave: Date?, met = Set<String>(); private var hadLeave: Date?
-    mutating func permit(_ t: Date = Date()) { leave = t; hadLeave = t }
-    func free(_ alone: Bool, now t: Date = Date()) -> Bool { leave.map { t.timeIntervalSince($0) < Goal.hours * 3600 } == true && (alone || !aside) }
+    /// The same for a request you make while another task rests. Each has its own: a yes for one isn't a yes for the other.
+    private var side: Date?, beside = false, hadSide: Date?
+    mutating func permit(_ t: Date = Date()) { if beside { side = t; hadSide = t } else { leave = t; hadLeave = t } }
+    func free(_ alone: Bool, now t: Date = Date()) -> Bool { (alone || !beside ? leave : side).map { t.timeIntervalSince($0) < Goal.hours * 3600 } == true }
     mutating func meets(_ app: String, _ to: String) { if to.count > 1 { met.insert(app + "|" + to.lowercased()) } }
     /// Somebody you named in the task, or who already got something with your yes.
     func knows(_ app: String, _ to: String, in words: String) -> Bool {
@@ -277,12 +279,12 @@ struct Mandates: Equatable {
     }
     private var aside = false                             // you asked for something else while the task rests: its yes isn't for that
     /// It is the task after all.
-    mutating func resume() { aside = false; now = nil }
+    mutating func resume() { aside = false; beside = false; side = nil; now = nil }
     private func which(_ alone: Bool) -> Mandate? { alone ? task : aside ? now : now ?? task }
     private var was: [Mandate?] = [nil, nil]              // before the last words
     /// Every sentence for Blinky, once. open: a longer task waits. more: it belongs to what it is doing, as an answer or a word in between.
     mutating func hear(_ said: String, others: [String] = [], phone: Bool = false, sure: Bool = true, open: Bool, more: Bool) {
-        hadLeave = leave; if !open, !more { leave = nil; met = [] }; if ([said] + others).contains(where: Leave.withdrawn) { leave = nil } else if !phone, sure, !open || more, Leave.given(said) { leave = Date() }
+        hadLeave = leave; hadSide = side; if !more { beside = open; side = nil; met = open ? met : [] }; if !open, !more { leave = nil }; if ([said] + others).contains(where: Leave.withdrawn) { leave = nil; side = nil } else if !phone, sure, Leave.given(said) { if beside { side = Date() } else { leave = Date() } }
         was = [now, task]; aside = open && !more; if !open { task = nil }; task?.correct(said, others: others, phone: phone, sure: sure, aside: !more)
         if more, now != nil { now?.correct(said, others: others, phone: phone, sure: sure) } else if more, open { now = nil } else { now = Mandate(said, others: others, phone: phone, sure: sure); if !open, !more { went = [:] } }
     }
@@ -290,8 +292,8 @@ struct Mandates: Equatable {
     /// A job at its time: the only file of that kind that came since you gave the job is the one you meant.
     mutating func found(_ l: [String]) { guard l.count == 1, let m = task, m.filed, !m.off, m.files.isEmpty, m.ends.isEmpty || m.ends.contains((l[0] as NSString).pathExtension.lowercased()) else { return }; task?.pin(l[0]) }
     /// A longer task begins with the request it came from, and ends with it.
-    mutating func begin() { task = now ?? task; was = [now, task] }          // a task began from these words, so they were for Blinky: a dash later on doesn't forget them
-    mutating func end() { task = nil; leave = nil; met = [] }
+    mutating func begin() { if beside { leave = side; side = nil; beside = false }; task = now ?? task; was = [now, task] }          // a task began from these words, so they were for Blinky: a dash later on doesn't forget them
+    mutating func end() { task = nil; leave = nil; if !beside { met = [] } }
     mutating func stop() { self = Mandates(done: done) }
     init(done: Set<String> = []) { self.done = done }
 
@@ -312,7 +314,7 @@ struct Mandates: Equatable {
     }
     func needless(_ said: String, alone: Bool = false) -> Bool { which(alone)?.needless(said) ?? false }
     /// The last words weren't for Blinky after all. An order in them is forgotten; a no in them stays, to be safe.
-    mutating func unheard() { leave = leave == nil ? nil : hadLeave; if now?.begun != was[0]?.begun { now = was[0] }; if task?.begun != was[1]?.begun { task = was[1] } }
+    mutating func unheard() { leave = leave == nil ? nil : hadLeave; side = side == nil ? nil : hadSide; if now?.begun != was[0]?.begun { now = was[0] }; if task?.begun != was[1]?.begun { task = was[1] } }
     /// You said no to a question: from here on everything is asked.
-    mutating func no() { task?.halt(); now?.halt(); leave = nil }
+    mutating func no() { task?.halt(); now?.halt(); leave = nil; side = nil }
 }

@@ -70,9 +70,13 @@ enum Shell {
     }
     /// Is there nothing on that line but the prompt and what Blinky typed? Somebody may have begun a line there, or another program waits for an answer.
     static func ready(_ tail: String?, _ typed: String) -> Bool {
-        guard let last = tail?.components(separatedBy: "\n").last(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }) else { return false }
         func bare(_ s: String) -> String { s.replacingOccurrences(of: "\u{a0}", with: " ").trimmingCharacters(in: .whitespaces) }
-        let l = bare(last), t = bare(typed); guard t.isEmpty || l.hasSuffix(t) else { return false }; let p = bare(String(l.dropLast(t.count)))
+        guard let l = tail?.components(separatedBy: "\n").map(bare).filter({ !$0.isEmpty }), var line = l.last else { return false }; let t = bare(typed), want = t.filter { $0 != " " }
+        // A long command goes over several lines, and the breaks may be in the text. They count only inside the command itself.
+        for x in l.dropLast().suffix(7).reversed() { let have = line.filter { $0 != " " }; if have.count >= want.count || !want.hasSuffix(have) { break }; line = x + line }
+        var left = want.count, end = line.endIndex; guard line.filter({ $0 != " " }).hasSuffix(want) else { return false }
+        while left > 0 { end = line.index(before: end); if line[end] != " " { left -= 1 } }
+        let p = bare(String(line[..<end]))
         return hit("^[^%$❯➜✗λ]{0,120}[%$❯λ]$|^➜ +\\S+( git:\\(\\S+\\))?( ✗)?$|^[^%$❯➜✗λ]{0,120}✗$", p)
     }
 }
@@ -86,6 +90,7 @@ enum Leave {
     private static let not = "^(\\w+ ){0,3}(type|write|send|say|tell|text|message|reply|answer|paste|note|remember|search|find)\\b|\\?|^(why|what|how|when|did|do you|does|should|can you explain)\\b|\\b(if|unless|until|except|tomorrow|but (do )?ask|agar|jab tak)\\b"
     static func given(_ t: String) -> Bool {
         let p = plain(t); guard !hit(not, p), !withdrawn(t) else { return false }
+        if hit("\\b(yes|yeah|ok|okay|allow|approve|accept|haan) (to |for )?(all|everything|all of (them|it|these|those)|every (one|box|step|command|time)|sab|sabko)( (of them|the rest|boxes|commands|steps|please|now))*$|\\byes to all\\b", p) { return true }
         if hit("\\b(don't|dont|do not|stop|never) (ask|asking|as|asked|us)( me)?( (this|that|it|the same( thing)?))?( (again|any ?more|every time))+\\b", p) || hit("\\b(don't|dont|do not|stop) (ask|asking)( me)?$", p) || hit("\\b(don't|dont|do not|stop|never) (show|showing)( me)? (this|that|the)( \\w+)?( (again|any ?more|every time))+\\b", p) { return true }
         return hit("\\b(don't|dont|do not|stop|never|no need to|without|quit) (ever |always |keep |please )?\(ask) (me|my|for|again|every|each|permission|approval|confirmation|any ?more)\\b(?! (about|to|what|which|for (?!(my |a |any )?(permission|approval|confirmation|yes|ok)\\b)))", p)
             || hit("\\b(you have|i give you|i'm giving you) (my |the |full |all )*permissions?\\b", p) || hit("\\b(mujh ?se |mujhse |baar baar |bar bar |phir se |dobara |permission )+(mat|na|nahi) (pucho|poocho|puchna|poochna|puchho|maango|mango|maangna)\\b|\\b(bina|without) (puche|pooche|puchhe)\\b", p) || hit("(मुझसे|मुझ से|बार बार|दोबारा|फिर से).{0,16}(मत|न) पूछ|बिना पूछे", p)
@@ -101,6 +106,24 @@ enum Leave {
     static func agrees(_ step: String, _ label: String, _ draft: String, talk: String?) -> Bool {
         guard let t = talk, t.count > 20, !grave(String(t.suffix(900))), !grave(draft) else { return false }; if step == "key" { return true }
         return step == "click" && hit("^(allow( once| this time)?|approve( once)?|yes( ?,? .{0,40})?|proceed|continue|confirm|ok|okay|accept|run|\\d[.):]? .{1,60})$", label.trimmingCharacters(in: .whitespaces)) && !grave(label)
+    }
+    /// An assistant that runs in the terminal, such as Claude Code, shows a menu for each step: "Do you want to proceed?  ❯ 1. Yes". answer: what is pressed or typed, empty for Return.
+    /// Only the plain yes to this one step, only at the very end of the window, and only when what it is for can be read and isn't grave.
+    static func menu(_ tail: String?, _ answer: String) -> Bool {
+        guard let tail, ["", "1", "y"].contains(answer.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()) else { return false }
+        let l = tail.components(separatedBy: "\n").map { $0.replacingOccurrences(of: "\u{a0}", with: " ").trimmingCharacters(in: CharacterSet(charactersIn: " │┃|╭╮╰╯─━╌")) }.filter { !$0.isEmpty }
+        guard let y = l.lastIndex(where: { hit("^[❯›>] ?1[.)] ?yes(, (proceed|allow once|just this once))?( \\(y\\))?$", $0) }), l.count - y < 9, l[(y + 1)...].allSatisfy({ hit("^\\d[.)] |\\b(esc|escape|enter|tab|ctrl)\\b", $0) }) else { return false }
+        guard let q = l[..<y].lastIndex(where: { hit("^(do you want|would you like|allow|proceed|approve)\\b.*\\?$", $0) }), y - q < 4 else { return false }
+        // A change to a file: its name is in the question, and what is in it may be anything.
+        if hit("^do you want to (make this edit to|create|edit|write to) ", l[q]) { return !hit("/\\.|\\s\\.\\w|\\.(env|pem|key|command|plist)\\b|secret|credential|token|passw|library/|/etc/", l[q]) }
+        guard let h = l[..<q].lastIndex(where: { hit("^(bash|zsh|shell|run|execute)( command)?( \\(.*\\))?:?$|^running command", $0) }), q - h > 1, q - h < 24 else { return false }
+        return !Shell.grave(l[(h + 1)..<q].filter { !hit("^this command requires approval$", $0) }.joined(separator: "\n"))
+    }
+    /// The line where you write to such an assistant, with what Blinky typed in it.
+    static func chat(_ tail: String?, _ typed: String) -> Bool {
+        let l = (tail ?? "").components(separatedBy: "\n").map { $0.replacingOccurrences(of: "\u{a0}", with: " ").trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.suffix(9), t = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard t.count > 1, let i = l.lastIndex(where: { hit("^[│┃]? ?[❯›>] ", $0) && $0.contains(String(t.prefix(24))) }), i > l.startIndex else { return false }
+        return hit("^[╭─━]{9,}", l[i - 1]) && l[(i + 1)...].contains { hit("^[╰─━]{9,}", $0) } && l[(i + 1)...].contains { hit("shortcuts|auto-?accept|accept edits|plan mode|esc to interrupt|auto mode", $0) }
     }
     /// It asks for permission although you said not to. Which one, or what to write, is another matter.
     static func begs(_ said: String) -> Bool { said.contains("?") && !grave(said) && !hit("\\b(which|what|who|whom|where|when|how)\\b|\\bor\\b", said) && hit("\\b(shall|should|can|may|could) i\\b|\\b(want|like) me to\\b|\\b(ok|okay|alright|fine) (if|to|with)\\b|^(proceed|continue|go (on|ahead)|run it|ready)\\b", said) }

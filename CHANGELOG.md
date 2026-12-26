@@ -2,6 +2,18 @@
 
 What changed for people who use Blinkline, newest first. Each version's section is also the text of its [GitHub release](https://github.com/Sumitroxx/blinkline/releases).
 
+## 0.4.4 (26 December 2026)
+
+"Don't ask me again" holds for every command that follows.
+
+- **It counts for what you are doing now,** also when an older task is still open. Before, it was saved for the older task, and the next command asked again.
+- **"Yes, don't ask me again" is heard as one sentence.** A short pause after "yes" could cut it in two.
+- **Blinky waits up to five seconds** for the command before to finish, instead of asking because Terminal is still busy. Long commands that go over several lines are recognized too.
+- **Claude Code inside Terminal:** its "Do you want to proceed?" menus asked again at each step. After "don't ask me again" Blinky now chooses the plain "Yes" for each one that isn't risky. It never chooses "don't ask again" there.
+- **"Yes to all"** means the same as "don't ask me again".
+- **It carries on when you are away.** A step that always needs your yes is skipped after 90 seconds. Blinky does the rest and names what is still open.
+- **If it still asks, the box says why.**
+
 ## 0.4.3 (26 December 2026)
 
 Your spoken answer to a question counts.

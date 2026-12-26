@@ -362,8 +362,11 @@ final class Helper: ObservableObject {
         if hit("^((yeah|ok|okay|right|theek hai|thik hai|ठीक है) ?)+(please|now)?$") { return live ? .vague : .yes }
         return Reflex.all(t) != nil || asksFor(t) ? .other : nil
     }
+    private static func hit_(_ r: String, _ t: String) -> Bool { plain(t).range(of: r, options: .regularExpression) != nil }
     /// Is the answer complete? As soon as your voice stops, and a clear yes or no even while something else in the room goes on.
     static func answered(_ t: String, _ k: Guard.Kind, voice: Double, words: Double) -> Bool {
+        // "Yes, don't …" goes on, and a yes alone often does too: "yes, don't ask me again".
+        if hit_("\\b(don t|dont|do not|don t ask|dont ask|do not ask|stop|without|and|never)$", t), voice < 1.2 || words < 1 { return false }; if hit_("^(yes|yeah|yep|yup|ok|okay|haan)$", t), words < 0.7 { return false }
         if voice > 0.35, words > 0.25 { return true }; guard words > 0.6 else { return false }; if Leave.given(t) { return true }; let r = reply(t, k); return r == .yes || r == .no
     }
     /// A plain yes is enough for everything but money. There, while the microphone stays open, the answer names it unless you asked for just that, because anyone in the room can say yes.
@@ -376,6 +379,7 @@ final class Helper: ObservableObject {
         let p = Reflex.tidy(t); return p.range(of: "^(open|click|go to|go back|show|close|search|find|type|write|read|scroll|play|pause|stop|start|send|reply|tell me|turn|set|take|make|create|delete|move|copy|paste|press|select|switch|check|remind|summari[sz]e|translate|what|whats|what's|when|where|who|how|which|why|is there|are there|can you|could you)\\b|\\b(kholo|khol do|dikhao|batao|bata do|karo|kar do|likho|bhejo|chalao|band karo)$", options: [.regularExpression, .caseInsensitive]) != nil
     }
     static func exists(_ p: String) -> Bool { (try? FileManager.default.attributesOfItem(atPath: (p as NSString).expandingTildeInPath)) != nil }
+    private var why = "", yesAt = Date.distantPast        // why it asks although you said not to, and when you last said yes
     private var tip = ""                                  // a line about your answer, in the bubble of the question
     private var kind = Guard.Kind.send, asking = 0, askedAt = Date.distantPast       // what the open question is about, and which one it is
     /// "Don't ask me again", said by you at the Mac, and no recognizer heard the opposite.
@@ -384,7 +388,7 @@ final class Helper: ObservableObject {
     private func decide(_ t: String) {
         if paused != nil { paused = nil; gate = true }
         // "Don't ask me again" is the yes to this one too, unless it is one of those that are always asked.
-        if permits(t), Date().timeIntervalSince(askedAt) < 90 { note("you said not to ask again"); mandates.permit(); if kind == .pay || kind == .lose || kind == .run && Shell.grave(Shell.eased(facts, Helper.exists)) { tip = "OK, I’ll stop asking in this task. This one can’t be undone or reaches others, so I still ask"; set(.asking); chime("Tink") } else { reply(true) }; return }
+        if permits(t), Date().timeIntervalSince(askedAt) < 90 { note("you said not to ask again"); mandates.permit(); declined = false; if kind == .pay || kind == .lose || kind == .run && Shell.grave(Shell.eased(facts, Helper.exists)) { tip = "OK, I’ll stop asking in this task. This one can’t be undone or reaches others, so I still ask"; set(.asking); chime("Tink") } else { reply(true) }; return }
         switch Helper.reply(t, kind, live: live) {
         case .yes where !(live && (ear.risky || !Helper.enough(t, kind, asked: heard))) && Date().timeIntervalSince(askedAt) < 90: reply(true)          // later it may belong to other talk in the room, so then it takes the button
         case .no: reply(false)
@@ -990,12 +994,24 @@ final class Helper: ObservableObject {
     /// A command that only looks runs without a question. After "don't ask me again" so does everything that isn't grave. line: what Blinky typed there already. In the background.
     private func quietly(_ s: Guard.Say, line: String, _ more: String) -> Guard.Say {
         guard case .ask(_, .run) = s, !line.contains("⟨") else { return s }; let c = line + more, free = DispatchQueue.main.sync { mandates.free(alone) && !byPhone && !declined }
-        guard Shell.safe(c) || free && !c.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !Shell.grave(Shell.eased(c, Helper.exists)), Shell.ready(Hands.shared.tail(3000), line) else { return s }; note("a command that needs no question"); return .fine
+        // Claude Code and the like inside the terminal: their menus, and what is written to them, are no commands of the shell.
+        if free, let t = Hands.shared.tail(4000) {
+            if Leave.menu(t, c) { note("yes to a step of an assistant in the terminal"); return .fine }
+            if Leave.chat(t, line.isEmpty ? c : line), Leave.agrees("key", "return", c, talk: t) { note("goes on with an assistant in the terminal"); return .fine }
+        }
+        func because(_ w: String) -> Guard.Say { if free { DispatchQueue.main.sync { why = "You said not to ask again, but " + w } }; note("asks: " + w); return s }
+        guard Shell.safe(c) || free && !c.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !Shell.grave(Shell.eased(c, Helper.exists)) else { return because("this can delete, overwrite, reach others or show something private") }
+        // The command before this one may need a moment more, and the terminal shows its line a little late.
+        let me = DispatchQueue.main.sync { turn }, until = Date().addingTimeInterval(free ? 5 : 1.5)
+        while !Shell.ready(Hands.shared.tail(3000), line) { if Date() > until || DispatchQueue.main.sync(execute: { turn }) != me { return because("Terminal is still busy, or its last line looks unusual") }; Thread.sleep(forTimeInterval: 0.2) }
+        note("a command that needs no question"); return .fine
     }
     private func giving(_ u: URL) -> Guard.Say { let h = URL(string: Hands.shared.url)?.host ?? ""; return .ask("Give the file “\(u.lastPathComponent.prefix(80))” to \(h.isEmpty ? Hands.shared.app : h)?", .trust) }
     /// What a longer task is about. After a question of its own, "the second one" alone would say nothing.
     private var whole: String { guard let l = trail.last, l.said.contains("?"), Date().timeIntervalSince(l.at) < 300, heard.split(separator: " ").count < 12 else { return heard }; return "\(l.asked) (asked “\(l.said.prefix(120))”, they said: \(heard))" }
     private func refused() -> String {
+        // You said yes to all and went away. One step that is always asked mustn't hold up the rest.
+        if away, mandates.free(alone), !byPhone { note("skips what nobody answered"); goal?.tell("Skipped, because it always needs the user's yes and nobody answered: " + line); return "Nobody answered this one, so it was not done. Don't try it another way, and leave a program that waits for it as it is. Go on with everything that doesn't depend on it. At the end, name it as open." }
         declined = true; if !away { mandates.no() }
         let task = goal?.phase == .working; if task { goal?.phase = .held; held_ = false; NightDesk.shared.asks(goal!.id, line); goal?.tell(away ? "It needed the user's yes, but nobody answered" : "The user said no to: " + line) }
         return away && task ? "Nobody answered, so nothing was done. Don't try it another way. End your turn: first line Needs your yes, second line for what, third line Say go on." : "The user said no. Don't try it another way. Ask what they'd like instead, or stop."
@@ -1047,7 +1063,7 @@ final class Helper: ObservableObject {
     /// Something is going on, or about to.
     var underway: Bool { busy && answer == nil || paused != nil || goal?.phase == .working }
 
-    func reply(_ yes: Bool) { guard let a = answer else { return }; answer = nil; haptic(); Bubble.shared.close(); set(.acting); a(yes) }
+    func reply(_ yes: Bool) { guard let a = answer else { return }; answer = nil; if yes { yesAt = Date() }; haptic(); Bubble.shared.close(); set(.acting); a(yes) }
     private func set(_ next: HelperState) {
         var s = next; if s == .off, live { s = .listening; heard = "" }              // a session goes back to listening
         if paused != nil, state == .listening, [.thinking, .acting, .asking].contains(s) { paused = s; return }        // you are talking, so that stays on screen
@@ -1214,8 +1230,8 @@ final class Helper: ObservableObject {
         /// Asks you, and goes on with your answer.
         func question(_ q: String, _ k: Guard.Kind, _ then: @escaping (Bool) -> Void) {
             // Shown as it is: what will be run or sent must not be shortened by the rules for answers.
-            let l = q.split(separator: "\n", omittingEmptySubsequences: true).map(String.init); line = l.first ?? q; facts = String(l.dropFirst().prefix(6).joined(separator: "\n").prefix(700)) + (l.count > 7 || l.dropFirst().prefix(6).joined(separator: "\n").count > 700 ? "\n… (more follows)" : ""); kind = k; asking += 1; let me = asking; askedAt = Date(); tip = ""
-            if live, paused == nil, !ear.last.isEmpty { ear.finish { _ in } }          // what was said before the question isn't a part of the answer
+            let l = q.split(separator: "\n", omittingEmptySubsequences: true).map(String.init); line = l.first ?? q; facts = String(l.dropFirst().prefix(6).joined(separator: "\n").prefix(700)) + (l.count > 7 || l.dropFirst().prefix(6).joined(separator: "\n").count > 700 ? "\n… (more follows)" : ""); kind = k; asking += 1; let me = asking; askedAt = Date(); tip = k == .run ? why : ""; why = ""
+            if live, paused == nil, !ear.last.isEmpty, Date().timeIntervalSince(yesAt) > 5 { ear.finish { _ in } }          // what was said before the question isn't a part of the answer
             // Nobody answers for a while: that is a no, or a "yes" in some later talk would still count.
             after(byPhone || alone && PhoneDesk.shared.on ? 900 : 90) { [weak self] in guard let self, self.asking == me, self.answer != nil else { return }; self.note("no answer to the question"); self.away = true; self.reply(false); self.away = false }
             yes = [.send: "Send", .pay: "Pay", .lose: "Go ahead", .run: "Run it", .trust: "Yes"][k] ?? "Yes"; set(.asking); chime("Glass"); if speaks { self.say(k == .send ? "Send it?" : k == .pay ? "Shall I pay?" : k == .lose ? "Really?" : "Shall I?") }; answer = then
