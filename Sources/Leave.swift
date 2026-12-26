@@ -1,0 +1,97 @@
+// Leave: which commands in a terminal are harmless, and what "don't ask me again" allows for the rest of a task.
+// Whatever isn't recognized here is asked as before. Only text, no screen: the self test checks all of it.
+import Foundation
+
+enum Shell {
+    private static func hit(_ p: String, _ s: String) -> Bool { (s as NSString).range(of: p, options: [.regularExpression, .caseInsensitive]).location != NSNotFound }
+    /// Places and words that stand for secrets. What a command prints is read by Claude, so showing them isn't harmless.
+    private static let private_ = "\\.(ssh|aws|gnupg|kube|docker|netrc|npmrc|pypirc|env|pgpass|config|password-store)|/dev/|/etc/|/private/|library/|keychain|id_(rsa|ed25519|ecdsa|dsa)|\\.(pem|key|p12|pfx|kdbx|keystore)\\b|history|cookie|credential|secret|passw|passcode|passphrase|token|api.?key|private.?key|recovery|wallet|seed"
+    /// The parts of a line, each as its words. Nil: there is something in it that can do more than call a program by its name.
+    static func parts(_ line: String) -> [[String]]? {
+        guard line.count < 400, line.unicodeScalars.allSatisfy({ $0.value >= 32 && $0.value < 127 }), !hit("[$`\\\\;<>(){}!^#\\[\\]=]", line.replacingOccurrences(of: "--?[a-z-]+=[a-z0-9.,/_-]+", with: "", options: [.regularExpression, .caseInsensitive])) else { return nil }
+        var all: [[String]] = [], now: [String] = [], word = "", open: Character?, has = false, l = Array(line), i = 0; l.append(" ")
+        func close() { if has { now.append(word); word = ""; has = false } }
+        while i < l.count {
+            let c = l[i]; if let q = open { if c == q { open = nil } else { word.append(c) }; i += 1; continue }
+            switch c {
+            case "\"", "'": open = c; has = true
+            case " ": close()
+            case "|", "&":
+                close(); let two = i + 1 < l.count && l[i + 1] == c; if c == "&", !two { return nil }; if now.isEmpty { return nil }; all.append(now); now = []; if two { i += 1 }
+            default: word.append(c); has = true
+            }; i += 1
+        }
+        guard open == nil, !now.isEmpty else { return nil }; all.append(now); return all
+    }
+    /// It only looks, or makes an empty folder. A list of what is known, not of what is forbidden.
+    static func safe(_ text: String) -> Bool {
+        let l = text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }; guard !l.isEmpty, l.count < 7 else { return false }
+        return l.allSatisfy { x in !hit(private_, x) && parts(x)?.allSatisfy(one) == true }
+    }
+    private static func one(_ w: [String]) -> Bool {
+        let a = Array(w.dropFirst()), flags = a.filter { $0.hasPrefix("-") }, rest = a.filter { !$0.hasPrefix("-") }, star = a.contains { hit("[*?]", $0) }
+        func only(_ p: String) -> Bool { flags.allSatisfy { hit("^(\(p))$", $0) } }
+        switch w[0] {
+        case "pwd", "whoami", "uptime", "sw_vers", "clear", "date", "uname", "id": return rest.isEmpty && only("-[a-zA-Z]+")
+        case "ls", "cd", "echo", "wc", "du", "df", "stat", "basename", "dirname", "which", "nl", "mkdir": return true
+        case "cat", "head", "tail": return !rest.contains { hit("(^|/)\\.", $0) && hit("[*?]", $0) }
+        case "file": return only("-[bihLs]+")
+        case "grep", "egrep", "fgrep": // Through whole folders only for real words, or it shows every file there is, the hidden ones too.
+            let deep = flags.contains { $0.hasPrefix("--") ? hit("recursive", $0) : hit("r", $0) }; return only("-[rRnilcowvEHhs]+|-[mABC]\\d+|--(recursive|ignore-case|line-number|count)") && !(deep && (flags.contains { hit("v", $0) } || !hit("[a-z0-9]{3}", rest.first ?? "")))
+        case "sort": return !star && only("-[nrufhkbdt0-9,]+")
+        case "uniq": return rest.isEmpty && only("-[cdui]+")
+        case "cut": return true
+        case "ps": return a.isEmpty || a == ["aux"] || a == ["-ef"] || a == ["-A"]
+        case "find": return flags.allSatisfy { hit("^-(name|iname|path|ipath|type|maxdepth|mindepth|size|mtime|mmin|newer|not|or|o|and|a|print|empty)$", $0) || hit("^-\\d+[a-zA-Z]?$", $0) }
+        case "git":
+            guard let v = a.first, !star else { return false }; let f = a.dropFirst(), fine = f.allSatisfy { !$0.hasPrefix("-") || hit("^(-\\d+|-n|-[svabp]|-vv|--(short|branch|oneline|stat|name-only|name-status|cached|staged|all|graph|decorate|porcelain|shortstat|show-toplevel|abbrev-ref))$", $0) }
+            switch v { case "status", "log", "diff", "show", "ls-files", "rev-parse": return fine; case "branch", "remote", "tag": return fine && f.allSatisfy { ["-a", "-v", "-vv", "--all", "--show-current"].contains($0) }; case "--version": return a.count == 1; default: return false }
+        case "brew": return a == ["list"] || a == ["--version"] || a == ["outdated"]
+        case "node", "npm", "npx", "python", "python3", "pip", "pip3", "ruby", "swift", "swiftc", "go", "cargo", "rustc", "java", "gh", "ffmpeg", "claude", "make", "yarn", "pnpm", "xcodebuild": return a.count == 1 && ["--version", "-version", "-V"].contains(a[0]) || w[0] == "go" && a == ["version"]
+        default: return false
+        }
+    }
+    /// Asked even after "don't ask me again": what deletes, needs the administrator, opens the Mac, reaches others, or hides what it does.
+    static func grave(_ text: String) -> Bool {
+        let t = text.replacingOccurrences(of: "[\"'\\\\]", with: "", options: .regularExpression)          // r"m" is rm too
+        return t.unicodeScalars.contains { $0.value > 126 } || hit(private_, t) || hit("[`]|\\(\\)|\\$\\(|\\$\\{?[a-z_@*0-9]|<\\(|\\|&|(^|[^0-9&>])>(?!>)(?! ?/dev/null| ?&)", t)
+            || hit("(^|[^a-z0-9_.-])(rm|rmdir|unlink|srm|shred|truncate|sudo|su|doas|dd|mkfs\\w*|newfs\\w*|diskutil|hdiutil|fdisk|asr|chmod|chown|chflags|xattr|pbpaste|ln|mv|kill|killall|pkill|launchctl|crontab|at|osascript|security|spctl|csrutil|tccutil|systemsetup|networksetup|scutil|dscl|pmset|nvram|softwareupdate|installer|profiles|defaults|plutil|shutdown|reboot|halt|passwd|visudo|ssh\\S*|scp|sftp|rsync|ftp|telnet|nc|ncat|netcat|socat|ngrok|cloudflared|mail|sendmail|eval|exec|source|xargs|tee|base64|xxd|openssl|gpg|env|printenv|export|set|alias|trash|aws|gcloud|az|kubectl|helm|terraform|pulumi|ansible\\S*|docker|podman|vercel|netlify|heroku|fly|flyctl|firebase|wrangler|supabase|stripe|psql|mysql|sqlite3|mongo\\S*|redis-cli|blinkline)($|[^a-z0-9_.-])", t)
+            || hit("(^|\\s)(curl|wget)\\b.*(\\s-[a-z]*[dftuxo]|--(data|form|upload|request|post|header|user|output)|\\|)|\\|\\s*(ba|z|da|k)?sh\\b|\\|\\s*(python|perl|ruby|node|php)|\\b(python|python3|perl|ruby|node|php|ba?sh|zsh|sh|osascript|swift) +-[a-z]*[cer]\\b", t)
+            || hit("(^|\\s)-{1,2}(delete|exec\\w*|ok|force\\S*|hard|prune|purge|all-yes|no-verify|mirror)\\b|\\s-f\\b|\\bgit\\b.*\\b(push|clean|reset|checkout|restore|rebase|filter\\S*|gc|config|stash)\\b|\\bbranch\\b.* -d\\b|\\bgh\\b.*\\b(create|delete|edit|merge|close|api|auth|secret|release|transfer|archive)\\b|\\b(npm|yarn|pnpm|cargo|gem|twine|pod|poetry)\\b.*\\b(publish|push|upload|unpublish|login|adduser|owner)\\b|\\b(uninstall|unlink|deploy|destroy|drop|wipe|erase|publish|release|production|prod)\\b|\\b(purchase|payment|checkout|billing)\\b|(^|[;&| ])\\. ", t)
+    }
+    /// Is there nothing on that line but the prompt and what Blinky typed? Somebody may have begun a line there, or another program waits for an answer.
+    static func ready(_ tail: String?, _ typed: String) -> Bool {
+        guard let last = tail?.components(separatedBy: "\n").last(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }) else { return false }
+        func bare(_ s: String) -> String { s.replacingOccurrences(of: "\u{a0}", with: " ").trimmingCharacters(in: .whitespaces) }
+        let l = bare(last), t = bare(typed); guard t.isEmpty || l.hasSuffix(t) else { return false }; let p = bare(String(l.dropLast(t.count)))
+        return hit("^[^%$❯➜✗λ]{0,120}[%$❯λ]$|^➜ +\\S+( git:\\(\\S+\\))?( ✗)?$|^[^%$❯➜✗λ]{0,120}✗$", p)
+    }
+}
+
+/// "Don't ask me again" in the middle of a task. It counts for the rest of that task, and only when you said it yourself at the Mac.
+enum Leave {
+    private static func hit(_ p: String, _ s: String) -> Bool { (s as NSString).range(of: p, options: [.regularExpression, .caseInsensitive]).location != NSNotFound }
+    private static func plain(_ t: String) -> String { t.lowercased().replacingOccurrences(of: "’", with: "'").components(separatedBy: CharacterSet.alphanumerics.union(.nonBaseCharacters).union(CharacterSet(charactersIn: "'?")).inverted).filter { !$0.isEmpty }.joined(separator: " ") }
+    private static let ask = "(ask|asking|bother|bothering|check with|checking with|wait for|waiting for|need|request|requesting)"
+    /// Words to somebody else, a question, or only a part of the matter.
+    private static let not = "^(\\w+ ){0,3}(type|write|send|say|tell|text|message|reply|answer|paste|note|remember|search|find)\\b|\\?|^(why|what|how|when|did|do you|does|should|can you explain)\\b|\\b(if|unless|until|except|tomorrow|but (do )?ask|agar|jab tak)\\b"
+    static func given(_ t: String) -> Bool {
+        let p = plain(t); guard !hit(not, p), !withdrawn(t) else { return false }
+        return hit("\\b(don't|dont|do not|stop|never|no need to|without|quit) (ever |always |keep |please )?\(ask) (me|my|for|again|every|each|permission|approval|confirmation|any ?more)\\b(?! (about|to|what|which|for (?!(my |a |any )?(permission|approval|confirmation|yes|ok)\\b)))", p)
+            || hit("\\b(you have|i give you|i'm giving you) (my |the |full |all )*permissions?\\b", p) || hit("\\b(mujh ?se |mujhse |baar baar |bar bar |phir se |dobara |permission )+(mat|na|nahi) (pucho|poocho|puchna|poochna|puchho|maango|mango|maangna)\\b|\\b(bina|without) (puche|pooche|puchhe)\\b", p) || hit("(मुझसे|मुझ से|बार बार|दोबारा|फिर से).{0,16}(मत|न) पूछ|बिना पूछे", p)
+    }
+    static func withdrawn(_ t: String) -> Bool {
+        let p = plain(t); return hit("^((ok|okay|please|now|and|from now on|no|wait|actually) )*(ask me|always ask|check with me)\\b|\\b(ask|check with) me (first|before|again before|every time|each time)\\b|\\bstart asking\\b|\\b(pehle|mujhse|mujh se) (pucho|poocho|puchna|poochna|puch lena)\\b", p) && !hit("\\b(don't|dont|do not|stop|never|no need to|without)\\b.{0,16}\\bask", p)
+    }
+    /// It says nothing else, so there is nothing to do but to go on.
+    static func only(_ t: String) -> Bool { given(t) && plain(t).split(separator: " ").count <= 14 && !hit("\\b(and|then|also|aur|phir) (open|send|upload|post|delete|write|make|change|add|use|put|go to)\\b", plain(t)) }
+    /// Money, losing, going public, reaching others, secrets. Near one of these it asks all the same.
+    static func grave(_ t: String) -> Bool { Shell.grave(t) || hit("\\b(pay\\w*|paid|buy\\w*|purchas\\w*|order\\w*|subscri\\w*|upgrad\\w*|charg\\w*|money|card|bank|delet\\w*|eras\\w*|remov\\w*|overwrit\\w*|replac\\w*|discard\\w*|wip(e|es|ing)|reset\\w*|trash|publish\\w*|public|push\\w*|merg\\w*|deploy\\w*|releas\\w*|post(s|ed|ing)?|tweet\\w*|share\\w*|send\\w*|e-?mail\\w*|invit\\w*|password\\w*|passcode|sign ?in|log ?in|account\\w*|credential\\w*|permanent\\w*|irreversibl\\w*|cannot be undone|can't be undone|admin\\w*|root|always allow|all (sites|files)|full access)\\b|[$€£₹] ?\\d|हटा|भेज|भुगतान", t) }
+    /// Another assistant wants a yes for one step. talk: the end of what it wrote. Without it nobody knows what the yes is for.
+    static func agrees(_ step: String, _ label: String, _ draft: String, talk: String?) -> Bool {
+        guard let t = talk, t.count > 20, !grave(String(t.suffix(900))), !grave(draft) else { return false }; if step == "key" { return true }
+        return step == "click" && hit("^(allow( once| this time)?|approve( once)?|yes( ?,? .{0,40})?|proceed|continue|confirm|ok|okay|accept|run|\\d[.):]? .{1,60})$", label.trimmingCharacters(in: .whitespaces)) && !grave(label)
+    }
+    /// It asks for permission although you said not to. Which one, or what to write, is another matter.
+    static func begs(_ said: String) -> Bool { said.contains("?") && !grave(said) && !hit("\\b(which|what|who|whom|where|when|how)\\b|\\bor\\b", said) && hit("\\b(shall|should|can|may|could) i\\b|\\b(want|like) me to\\b|\\b(ok|okay|alright|fine) (if|to|with)\\b|^(proceed|continue|go (on|ahead)|run it|ready)\\b", said) }
+}

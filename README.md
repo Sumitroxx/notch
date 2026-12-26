@@ -60,7 +60,9 @@ Blinky reads the window in front, decides the steps with your own Claude, and ca
 
 **It listens with two recognizers.** Apple's older one shows the words as you speak. On macOS 26 the newer one listens along, and if its language model is missing, Blinky asks macOS to install it from Apple. When the two disagree, nothing is done on the spot: Claude gets both versions and the screen. If Blinky often mishears you, run **Voice check** on its page. You read five English sentences aloud, and it picks the kind of English and the recognizer that make the fewest mistakes. The sound stays in memory and is dropped afterwards.
 
-**Your request can be the yes.** "Upload the video from Downloads to YouTube and post it" names the outcome, the place and the file, so Blinky does every step, the last click included, once. It still asks when something doesn't match: another site, a file you didn't name, a sensitive name such as "passport", an audience you haven't mentioned, or a sentence it may have misheard. Paying, deleting, permissions and running code always ask.
+**Your request can be the yes.** "Upload the video from Downloads to YouTube and post it" names the outcome, the place and the file, so Blinky does every step, the last click included, once. It still asks when something doesn't match: another site, a file you didn't name, a sensitive name such as "passport", an audience you haven't mentioned, or a sentence it may have misheard. Paying, deleting and permissions always ask, and so does running code, with two exceptions below.
+
+**Fewer questions.** In Terminal, commands that only look, such as `ls` or `git status`, run without a question. A plain "yes" is enough for everything but paying. If you say "don't ask me again" at the Mac during a task, Blinky stops asking until that task ends. It still asks before it pays, deletes, uses administrator rights, publishes, pushes code, gives away a file you didn't name, or writes to somebody new.
 
 **It remembers.** What is open, what is done and what failed is written down. After a restart, "go on" or "what were you doing?" works.
 

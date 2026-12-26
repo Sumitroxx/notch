@@ -2,6 +2,17 @@
 
 What changed for people who use Blinkline, newest first. Each version's section is also the text of its [GitHub release](https://github.com/Sumitroxx/blinkline/releases).
 
+## 0.4.2 (26 December 2026)
+
+Blinky asks less.
+
+- **Commands that only look run at once.** In Terminal, `ls`, `git status`, `cat README.md` and similar commands no longer need a yes. Everything else still does.
+- **A plain "yes" is enough,** also "yeah" and "yep". Before, it often had to be "yes, run it". Only paying still needs "yes, pay", unless you asked for exactly that.
+- **"Don't ask me again" works.** Blinky used to hear it as a no. Now it stops asking until the task ends. Say "ask me first" to change it back. It still asks before it pays, deletes, uses administrator rights, publishes, pushes code, gives away a file you didn't name, or writes to somebody new.
+- While another app plays sound, the bubble now says that a spoken yes doesn't count and that you have to press the button.
+
+**Not tried yet:** a real Terminal on a real Mac. If your prompt has an unusual sign at its end, Blinky goes on asking before every command.
+
 ## 0.4.1 (26 December 2026)
 
 Blinky keeps going when another chat needs minutes, or an hour, to answer.
